@@ -42,6 +42,14 @@ Build interactive frontend + backend for FitAI, an AI-powered Commerce Decision 
 - **Share Look**: every look has a `share_id`; public unauthenticated `/l/{share_id}` route shows a shoppable look page with owner name, total value, and CTA.
 - **Return Prediction**: PDP shows amber warning banner + size up/down buttons when fit confidence < 60%.
 
+### Round 4 (Feb 2026)
+- **Avatar Wizard** (`/avatar`): 4-step wizard with multi-photo upload (face/full_body/side/back), 11 body-type grid, height slider, body-size chips, and advanced face-adjustment sliders. Nano Banana builds the personalised avatar from photos + config.
+- **Bag & Pose Try-On** (`/bag`): Add products from PDP to bag → open bag → per-item Try-on with a 6-pose picker (Front, Side, Back, Walking, Editorial, Casual). Nano Banana composites the garment onto the saved avatar in the chosen pose.
+- **Style Score Streak** (`/streak`): daily outfit log with per-day scoring (style + sustainability + cohesion breakdown), consecutive-day streak, 30-day heatmap.
+- **Group Wishlists** (`/groups`): 6-char shareable codes; members react (5 emojis) and comment on items. Add-to-group dropdown wired into PDP.
+- **Weather-Aware Feed**: `/feed` "Use my weather" button → geolocation → Open-Meteo (seasonal-estimate fallback) → climate-scored recommendations reshuffled by temperature/rain/wind.
+- **AI Alteration Advisor**: on PDP when fit confidence 55-70%, shows targeted tailor suggestions (Hem, Waist, Sleeves, Straps) instead of a size swap.
+
 ## Prioritized Backlog
 - **P1**: Debounced live search on /shop, Order/checkout flow, Product image gallery, Persistent chat session across reloads.
 - **P2**: Digital Twin / avatar preview, Outfit builder in Closet, Real marketplace product ingest (Amazon/Myntra integration), Voice stylist, Motion Intelligence.

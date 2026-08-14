@@ -3,7 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import api from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Heart, Ruler, Sparkles, TrendingUp, Shirt, Wand2, Leaf, AlertTriangle } from "lucide-react";
+import { Heart, Ruler, Sparkles, TrendingUp, Shirt, Wand2, Leaf, AlertTriangle, ShoppingBag, Scissors } from "lucide-react";
 import ProductCard from "@/components/ProductCard";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
@@ -18,6 +18,8 @@ export default function ProductDetail() {
   const [alts, setAlts] = useState([]);
   const [selectedSize, setSelectedSize] = useState(null);
   const [tryOnOpen, setTryOnOpen] = useState(false);
+  const [alterations, setAlterations] = useState(null);
+  const [groups, setGroups] = useState([]);
 
   const load = async () => {
     const { data } = await api.get(`/products/${id}`);
@@ -25,8 +27,28 @@ export default function ProductDetail() {
     setSelectedSize(data.size_prediction?.size || data.sizes?.[0]);
     const { data: a } = await api.get(`/products/${id}/alternatives`);
     setAlts(a);
+    if (data.size_prediction) {
+      try {
+        const { data: alt } = await api.get(`/products/${id}/alterations`);
+        setAlterations(alt.advisable ? alt : null);
+      } catch {}
+    }
+    try {
+      const { data: gs } = await api.get("/groups");
+      setGroups(gs);
+    } catch {}
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
+
+  const addBag = async () => {
+    if (!user) return toast.error("Please log in first");
+    await api.post(`/bag/${id}`, null, { params: { size: selectedSize } });
+    toast.success("Added to bag — try it on from /bag");
+  };
+  const addToGroup = async (gid) => {
+    await api.post(`/groups/${gid}/items`, { product_id: id });
+    toast.success("Added to group");
+  };
 
   const addWish = async () => {
     if (!user) return toast.error("Please log in first");
@@ -171,12 +193,37 @@ export default function ProductDetail() {
               <Heart className="w-4 h-4 mr-2" /> Wishlist
             </Button>
             <Button
-              data-testid="pdp-add-closet"
-              onClick={addCloset}
+              data-testid="pdp-add-bag"
+              onClick={addBag}
               className="flex-1 h-12 rounded-full bg-black hover:bg-orange-600 transition-colors duration-200"
             >
-              <Shirt className="w-4 h-4 mr-2" /> Add to Closet
+              <ShoppingBag className="w-4 h-4 mr-2" /> Add to Bag
             </Button>
+          </div>
+
+          <div className="flex gap-3">
+            <Button
+              data-testid="pdp-add-closet"
+              onClick={addCloset}
+              variant="outline"
+              className="flex-1 h-11 rounded-full border-black/20 hover:bg-black hover:text-white transition-colors duration-200"
+              size="sm"
+            >
+              <Shirt className="w-4 h-4 mr-2" /> Save to Closet
+            </Button>
+            {groups.length > 0 && (
+              <select
+                data-testid="pdp-group-select"
+                onChange={(e) => e.target.value && addToGroup(e.target.value)}
+                defaultValue=""
+                className="flex-1 h-11 rounded-full border border-black/20 px-4 text-sm hover:bg-black hover:text-white transition-colors duration-200 bg-white"
+              >
+                <option value="" disabled>Add to group…</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name} ({g.code})</option>
+                ))}
+              </select>
+            )}
           </div>
 
           {user && (
@@ -188,6 +235,24 @@ export default function ProductDetail() {
             >
               <Wand2 className="w-4 h-4 mr-2" /> Try it on with Digital Twin
             </Button>
+          )}
+
+          {/* Alteration Advisor */}
+          {alterations && (
+            <div className="border border-orange-300 bg-orange-50 rounded-md p-4" data-testid="alteration-advisor">
+              <div className="flex items-start gap-3">
+                <Scissors className="w-5 h-5 text-orange-600 shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <div className="text-sm font-medium text-orange-900">Consider a tailor, not a swap</div>
+                  <p className="text-xs text-orange-800 mt-1">{alterations.note}</p>
+                  <ul className="mt-2 space-y-1 text-xs text-orange-900">
+                    {alterations.suggestions.map((s, i) => (
+                      <li key={i}><b>{s.area}:</b> {s.action}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
           )}
 
           {/* AI Explainability Bento */}

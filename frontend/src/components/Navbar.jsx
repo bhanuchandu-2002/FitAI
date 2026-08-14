@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
-import { Heart, ShoppingBag, User, LogOut, Sparkles, LayoutDashboard, Shirt } from "lucide-react";
+import { Heart, ShoppingBag, User, LogOut, Sparkles, LayoutDashboard, Shirt, Flame, Users } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
@@ -21,16 +21,21 @@ export default function Navbar({ onOpenChat }) {
           <span className="editorial-heading text-2xl">FitAI</span>
         </Link>
 
-        <nav className="hidden md:flex items-center gap-8 text-sm">
+        <nav className="hidden md:flex items-center gap-6 text-sm">
           <Link to="/shop" data-testid="nav-shop" className="hover:text-orange-600 transition-colors duration-200">Shop</Link>
           <Link to="/feed" data-testid="nav-feed" className="hover:text-orange-600 transition-colors duration-200">For You</Link>
           {user && <Link to="/plan" data-testid="nav-plan" className="hover:text-orange-600 transition-colors duration-200">Plan</Link>}
+          {user && <Link to="/avatar" data-testid="nav-avatar" className="hover:text-orange-600 transition-colors duration-200">Avatar</Link>}
           {user && <Link to="/closet" data-testid="nav-closet" className="hover:text-orange-600 transition-colors duration-200">Closet</Link>}
           {user && <Link to="/looks" data-testid="nav-looks" className="hover:text-orange-600 transition-colors duration-200">Looks</Link>}
-          {user && <Link to="/wishlist" data-testid="nav-wishlist" className="hover:text-orange-600 transition-colors duration-200">Wishlist</Link>}
         </nav>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          {user && (
+            <Link to="/bag" data-testid="nav-bag" className="p-2 rounded-full hover:bg-neutral-100 transition-colors duration-200">
+              <ShoppingBag className="w-5 h-5" />
+            </Link>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -70,6 +75,12 @@ export default function Navbar({ onOpenChat }) {
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => nav("/plan")} data-testid="menu-plan">
                   <Sparkles className="w-4 h-4 mr-2" /> Occasion Planner
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => nav("/streak")} data-testid="menu-streak">
+                  <Flame className="w-4 h-4 mr-2" /> Style Streak
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => nav("/groups")} data-testid="menu-groups">
+                  <Users className="w-4 h-4 mr-2" /> Group Wishlists
                 </DropdownMenuItem>
                 {user.role === "admin" && (
                   <DropdownMenuItem onClick={() => nav("/admin")} data-testid="menu-admin">

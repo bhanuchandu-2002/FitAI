@@ -1,0 +1,56 @@
+{
+  "summary": "Round 4 testing of FitAI: Avatar Wizard, Bag/Cart Try-On with poses, Style-Score Streak, Group Wishlists, Weather-Aware Feed, and AI Alteration Advisor. Backend: 17/17 new pytest cases pass in /app/backend/tests/test_round4.py (previous 27+11+15=53 unaffected). Coverage: /avatar/status shape + booleans, /avatar/photos/{kind} invalid=400 & valid=200, /avatar/config persists BodyConfig, /bag GET+POST(idempotent)+DELETE, /tryon/bag 404 for bad product + 200 image for Priya (has prior avatar_b64) with 'walking' pose, /style-score/log returns {score,breakdown{style,sustainability,cohesion},date} and upserts per user+date, /style-score/history streak+avg+days_logged+history, full /groups CRUD flow (create 6-char code, list, add-item idempotent, react-toggle single-reaction-per-user, comment, detail populates items+members+reactions+comments, remove-item, join invalid=404 & own-code idempotent=200), /weather/feed returns weather{source: open-meteo|seasonal-estimate,temp_c,precip,wind}+climate_tags+items sorted by climate_score desc, /products/{id}/alterations requires auth (401) + Priya high-conf returns advisable=false + a borderline ephemeral user (waist sweep) hits 55-70 band yielding advisable=true with suggestions[{area,action}]+predicted_size+note. Frontend (Playwright, priya@fitai.com): /avatar wizard has 4 upload slots, 11 body-type buttons, 3 body-size chips, height slider, Build button, <details> for face sliders, existing avatar-preview from prior avatar_b64 renders. PDP renders pdp-add-bag + pdp-add-closet + pdp-wishlist buttons; pdp-group-select dropdown appears after user has ≥1 group; alteration-advisor correctly NOT rendered for Priya (88% confidence, out of 55-70 band) — matches spec. /bag renders avatar thumb + grid + per-item Try-on button (enabled), pose dialog opens with all 6 pose buttons (front/side/back/walking/posing/casual) + pose-run + pose-result element ready. /streak shows heatmap + log-today button + dialog opens. /groups shows new + join + list; group creation succeeds via API but page does NOT auto-navigate to /groups/{id} (see bug below). /feed 'Use my weather' fetches weather (27°C transitional) with feed-weather-section rendering + feed-recs grid populated with climate-scored products.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Groups.jsx create()",
+        "issue": "After creating a group, page stays on /groups instead of navigating to /groups/{id} as specified. Group is created (returns id in response) but the returned id is discarded and the list is re-loaded instead. Spec says 'Creating a group navigates to /groups/{id} where user sees code, members, empty state.'",
+        "selector": "[data-testid=\"group-create\"]",
+        "priority": "MEDIUM"
+      },
+      {
+        "component": "ProductDetail.jsx pdp-group-select",
+        "issue": "React hydration warning: <span> cannot be a child of <option>. Native <select><option> renders a data-ve-dynamic <span> wrapper around the group name which is invalid HTML. Only cosmetic (no user-visible break) but pollutes console.",
+        "selector": "[data-testid=\"pdp-group-select\"] option",
+        "priority": "LOW"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_round4.py",
+    "/app/test_reports/pytest/round4_results.xml"
+  ],
+  "action_items": [
+    "In Groups.jsx create(): capture the response id and navigate to `/groups/${res.data.id}` after successful POST, per Round-4 spec.",
+    "(Optional) In ProductDetail.jsx group-select <option>, avoid dynamic wrapping of the name string with a <span> — render group.name as a plain string child of <option> to eliminate the hydration warning."
+  ],
+  "critical_code_review_comments": [
+    "server.py is now 1785 lines — repeated refactor recommendation: split into routers (auth, products, bag, avatar, tryon, style, groups, weather, looks, plan, chat, admin).",
+    "/tryon/bag has no rate-limit / cost guard — each call is a Nano Banana image generation and takes 15-30s + tokens. Consider caching by (user, product_id, pose) hash.",
+    "/style-score/log upsert overwrites 'id' each time (new uuid on every write) — an upsert with $set{id:new_uuid} defeats stable IDs. Use $setOnInsert for id.",
+    "/groups react uses a two-step pull+push which is non-atomic; two concurrent reactions could double-insert. Use arrayFilters or an aggregation pipeline update.",
+    "_gen_code() uses random.choices — small collision window handled via while-loop, but should also enforce upper bound on retries.",
+    "weather/feed pulls all products (up to 300) into memory then sorts in Python; fine for MVP but should be paginated / index-supported for scale.",
+    "/avatar/build overwrites body_config from cfg but ignores previously saved photos beyond ref selection; face vs full_body priority is hard-coded ('face or full_body') — consider using full_body when body_size is Large to preserve body proportions.",
+    "alterations endpoint returns different response shape depending on advisable (no predicted_size/note when false). Consistent shape (with null values) would simplify frontend."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_round4.py"
+  ],
+  "success_rate": {
+    "backend": "100% (17/17 round-4 new + 53 previous unaffected)",
+    "frontend": "95% (11/11 UI surfaces load & interactive; 1 nav bug on group-create)"
+  },
+  "test_credentials": "priya@fitai.com/priya1234, admin@fitai.com/admin1234",
+  "seed_data_creation": "Created ephemeral TEST_alter_*@fitai.com user (women, 165cm, waist swept 72-86cm) to hit 55-70 alteration-advisor confidence band. Created a few TEST_R4_* groups on Priya's account. Style-score log for 2025-01-01 by Priya (used for upsert test). All test data prefixed with TEST_ except the style log dates.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Four backend test files: backend_test.py (r1=27), test_round2.py (11), test_round3.py (15), test_round4.py (17). All pass. Nano Banana /tryon/bag ~15-25s per call; keep timeouts ≥60s. /weather/feed source may be 'open-meteo' or 'seasonal-estimate' (rate-limit fallback). Alteration advisor needs waist_cm ~74-82 range on a women profile to hit the 55-70 band naturally. Priya has both avatar_photos and avatar_b64 from prior iterations, so all avatar/tryon success paths are exercisable without re-uploading. Groups: create doesn't auto-navigate to detail — after fix, re-run Playwright group-create-then-detail flow to check copy-code + group-items rendering.",
+  "rca of the issue": "Groups.jsx line 24-32 `create` handler discards the POST response and calls `load()` instead of `navigate('/groups/' + res.data.id)`. useNavigate is not even imported. Fix: `import { Link, useParams, useNavigate } from 'react-router-dom'; const navigate = useNavigate(); ... const { data } = await api.post('/groups', {...}); navigate('/groups/' + data.id);`"
+}

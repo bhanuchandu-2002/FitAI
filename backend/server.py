@@ -1256,6 +1256,513 @@ async def public_look(share_id: str):
     return l
 
 
+# =============== BAG / CART ================
+@api.get("/bag")
+async def get_bag(user: dict = Depends(current_user)):
+    items = await db.bag.find({"user_id": user["id"]}, {"_id": 0}).to_list(200)
+    ids = [b["product_id"] for b in items]
+    prods = await db.products.find({"id": {"$in": ids}}, {"_id": 0}).to_list(200) if ids else []
+    pmap = {p["id"]: enrich_sustainability(p) for p in prods}
+    return [{
+        **b, "product": pmap.get(b["product_id"])
+    } for b in items if b["product_id"] in pmap]
+
+
+@api.post("/bag/{product_id}")
+async def add_bag(product_id: str, size: Optional[str] = None, user: dict = Depends(current_user)):
+    existing = await db.bag.find_one({"user_id": user["id"], "product_id": product_id})
+    if existing:
+        return {"ok": True}
+    await db.bag.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "product_id": product_id,
+        "size": size,
+        "created_at": now_iso(),
+    })
+    return {"ok": True}
+
+
+@api.delete("/bag/{product_id}")
+async def remove_bag(product_id: str, user: dict = Depends(current_user)):
+    await db.bag.delete_one({"user_id": user["id"], "product_id": product_id})
+    return {"ok": True}
+
+
+# =============== AVATAR WIZARD (multi-photo) ================
+class BodyConfig(BaseModel):
+    body_type: Optional[str] = None      # Slim/Lean/Average/Athletic/Rectangle/Trapezoid/InvertedTriangle/Muscular/Stocky/Round/PlusSize
+    body_size: Optional[str] = None       # Small/Medium/Large
+    height_cm: Optional[int] = None
+    face_settings: Optional[dict] = None  # {face_width, jawline, cheekbones, nose_width, eye_size, mouth_width}
+
+
+@api.post("/avatar/photos/{kind}")
+async def upload_avatar_photo(kind: str, file: UploadFile = File(...), user: dict = Depends(current_user)):
+    """kind: face | full_body | side | back"""
+    if kind not in ("face", "full_body", "side", "back"):
+        raise HTTPException(400, "Invalid photo kind")
+    data = await file.read()
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(400, "Image too large (max 5MB)")
+    b64 = base64.b64encode(data).decode()
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {f"avatar_photos.{kind}": b64}}
+    )
+    return {"ok": True, "kind": kind}
+
+
+@api.get("/avatar/status")
+async def avatar_status(user: dict = Depends(current_user)):
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    photos = u.get("avatar_photos") or {}
+    return {
+        "photos": {k: bool(photos.get(k)) for k in ("face", "full_body", "side", "back")},
+        "body_config": u.get("body_config"),
+        "avatar": f"data:image/png;base64,{u['avatar_b64']}" if u.get("avatar_b64") else None,
+        "variants": [
+            {"pose": v["pose"], "image": f"data:image/png;base64,{v['image_b64']}"}
+            for v in (u.get("avatar_variants") or [])
+        ],
+    }
+
+
+@api.post("/avatar/config")
+async def save_body_config(cfg: BodyConfig, user: dict = Depends(current_user)):
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"body_config": cfg.model_dump()}}
+    )
+    return {"ok": True}
+
+
+@api.post("/avatar/build")
+async def build_avatar(cfg: BodyConfig, user: dict = Depends(current_user)):
+    """Generate a stylized personalized avatar using uploaded photos + body config."""
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    photos = u.get("avatar_photos") or {}
+    profile = u.get("body_profile") or {}
+    gender = profile.get("gender") or "person"
+    body_type = cfg.body_type or "average"
+    body_size = cfg.body_size or "medium"
+    height = cfg.height_cm or profile.get("height_cm") or 170
+
+    ref_b64 = photos.get("face") or photos.get("full_body")
+    if not ref_b64:
+        raise HTTPException(400, "Upload at least a face or full-body photo first")
+
+    prompt = (
+        f"Create a clean, full-body fashion mannequin avatar rendered in a soft studio look. "
+        f"Match the person's face, hair, and skin tone from the reference photo. "
+        f"Body type: {body_type}. Body size: {body_size}. Approximate height: {height}cm. "
+        f"Wearing plain neutral fitted base layer (grey tee + shorts). "
+        f"Front-facing, arms slightly out. Plain white studio background, soft top lighting, "
+        f"editorial fashion catalog aesthetic. No text, no logos."
+    )
+    img = await _generate_image(prompt, ref_b64=ref_b64)
+    if not img:
+        raise HTTPException(502, "Avatar generation failed")
+
+    await db.users.update_one(
+        {"id": user["id"]},
+        {"$set": {"avatar_b64": img, "body_config": cfg.model_dump()}}
+    )
+    return {"image": f"data:image/png;base64,{img}"}
+
+
+# =============== BAG TRY-ON WITH POSES ================
+POSES = {
+    "front": "front-facing, arms slightly out, confident stance",
+    "side": "profile side view, one arm on hip",
+    "back": "back view showing garment silhouette from behind",
+    "walking": "mid-stride walking pose captured like a candid street style photo",
+    "posing": "high-fashion editorial pose, one leg forward, gaze off-camera",
+    "casual": "casual leaning pose against invisible wall, hands in pockets",
+}
+
+
+class BagTryOnIn(BaseModel):
+    product_id: str
+    pose: str = "front"
+
+
+@api.post("/tryon/bag")
+async def bag_tryon(body: BagTryOnIn, user: dict = Depends(current_user)):
+    p = await db.products.find_one({"id": body.product_id}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Product not found")
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    ref = u.get("avatar_b64")
+    if not ref:
+        raise HTTPException(400, "Build your avatar first")
+
+    pose_desc = POSES.get(body.pose, POSES["front"])
+    color = (p.get("colors") or ["neutral"])[0]
+    prompt = (
+        f"Take the person in the reference image and dress them in this garment: "
+        f"a {color} {p['name']} by {p['brand']} ({p['category']}). "
+        f"Preserve the person's face, hair, skin tone and body proportions exactly. "
+        f"Pose: {pose_desc}. Realistic fashion photography, studio lighting, "
+        f"natural garment drape, neutral background."
+    )
+    img = await _generate_image(prompt, ref_b64=ref)
+    if not img:
+        raise HTTPException(502, "Try-on failed")
+
+    await db.tryons.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "product_id": body.product_id,
+        "pose": body.pose,
+        "image_b64": img,
+        "created_at": now_iso(),
+    })
+    return {"image": f"data:image/png;base64,{img}", "pose": body.pose}
+
+
+# =============== STYLE SCORE / STREAK ================
+class StyleLogIn(BaseModel):
+    product_ids: List[str]
+    date: Optional[str] = None  # YYYY-MM-DD; defaults to today (UTC)
+    note: Optional[str] = None
+
+
+def _score_outfit(products: List[dict]) -> dict:
+    if not products:
+        return {"score": 0, "breakdown": {"style": 0, "sustainability": 0, "cohesion": 0}}
+    # Sustainability average
+    eco = sum(p.get("eco_score", 50) for p in products) / len(products)
+    # Style: 60 base + bonus for having top+bottom+shoes categories
+    cats = {p.get("category") for p in products}
+    cohesion = 40 + min(50, len(cats) * 15)
+    style_base = 60 + min(30, len(products) * 5)
+    total = round(style_base * 0.4 + eco * 0.35 + cohesion * 0.25, 1)
+    return {
+        "score": total,
+        "breakdown": {
+            "style": round(style_base, 1),
+            "sustainability": round(eco, 1),
+            "cohesion": round(cohesion, 1),
+        },
+    }
+
+
+@api.post("/style-score/log")
+async def log_style(body: StyleLogIn, user: dict = Depends(current_user)):
+    date = body.date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    prods = await db.products.find({"id": {"$in": body.product_ids}}, {"_id": 0}).to_list(20)
+    for p in prods:
+        enrich_sustainability(p)
+    rating = _score_outfit(prods)
+    doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "date": date,
+        "product_ids": body.product_ids,
+        "note": body.note,
+        "score": rating["score"],
+        "breakdown": rating["breakdown"],
+        "created_at": now_iso(),
+    }
+    # upsert per (user, date)
+    await db.style_logs.update_one(
+        {"user_id": user["id"], "date": date},
+        {"$set": doc}, upsert=True
+    )
+    return {**rating, "date": date}
+
+
+@api.get("/style-score/history")
+async def style_history(user: dict = Depends(current_user)):
+    logs = await db.style_logs.find({"user_id": user["id"]}, {"_id": 0}).sort("date", -1).limit(60).to_list(60)
+    # compute streak (consecutive days ending today)
+    from datetime import date as _date, timedelta as _td
+    today = datetime.now(timezone.utc).date()
+    dates = {l["date"] for l in logs}
+    streak = 0
+    d = today
+    while d.strftime("%Y-%m-%d") in dates:
+        streak += 1
+        d = d - _td(days=1)
+    avg = round(sum(l["score"] for l in logs) / len(logs), 1) if logs else 0
+    return {
+        "streak": streak,
+        "avg_score": avg,
+        "days_logged": len(logs),
+        "history": logs,
+    }
+
+
+# =============== GROUP WISHLISTS ================
+class GroupCreateIn(BaseModel):
+    name: str
+    occasion: Optional[str] = None
+
+
+class GroupItemIn(BaseModel):
+    product_id: str
+
+
+class GroupReactionIn(BaseModel):
+    product_id: str
+    emoji: str
+
+
+def _gen_code():
+    import random, string
+    return "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
+
+
+@api.post("/groups")
+async def create_group(body: GroupCreateIn, user: dict = Depends(current_user)):
+    code = _gen_code()
+    while await db.groups.find_one({"code": code}):
+        code = _gen_code()
+    doc = {
+        "id": str(uuid.uuid4()),
+        "code": code,
+        "name": body.name,
+        "occasion": body.occasion,
+        "owner_id": user["id"],
+        "member_ids": [user["id"]],
+        "items": [],       # [{product_id, added_by, added_at}]
+        "reactions": [],   # [{product_id, user_id, user_name, emoji, at}]
+        "comments": [],    # [{product_id, user_id, user_name, text, at}]
+        "created_at": now_iso(),
+    }
+    await db.groups.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.get("/groups")
+async def list_groups(user: dict = Depends(current_user)):
+    gs = await db.groups.find(
+        {"member_ids": user["id"]}, {"_id": 0}
+    ).sort("created_at", -1).to_list(100)
+    return gs
+
+
+@api.get("/groups/{group_id}")
+async def get_group(group_id: str, user: dict = Depends(current_user)):
+    g = await db.groups.find_one({"id": group_id, "member_ids": user["id"]}, {"_id": 0})
+    if not g:
+        raise HTTPException(404, "Not found or not a member")
+    ids = [i["product_id"] for i in g["items"]]
+    prods = await db.products.find({"id": {"$in": ids}}, {"_id": 0}).to_list(200) if ids else []
+    pmap = {p["id"]: enrich_sustainability(p) for p in prods}
+    g["items"] = [{**i, "product": pmap.get(i["product_id"])} for i in g["items"] if i["product_id"] in pmap]
+    # members
+    members = await db.users.find({"id": {"$in": g["member_ids"]}}, {"_id": 0, "id": 1, "name": 1}).to_list(50)
+    g["members"] = members
+    return g
+
+
+@api.post("/groups/join/{code}")
+async def join_group(code: str, user: dict = Depends(current_user)):
+    g = await db.groups.find_one({"code": code.upper()})
+    if not g:
+        raise HTTPException(404, "Invalid code")
+    if user["id"] not in g["member_ids"]:
+        await db.groups.update_one({"id": g["id"]}, {"$push": {"member_ids": user["id"]}})
+    return {"ok": True, "group_id": g["id"]}
+
+
+@api.post("/groups/{group_id}/items")
+async def add_group_item(group_id: str, body: GroupItemIn, user: dict = Depends(current_user)):
+    g = await db.groups.find_one({"id": group_id, "member_ids": user["id"]})
+    if not g:
+        raise HTTPException(404, "Not a member")
+    if any(i["product_id"] == body.product_id for i in g["items"]):
+        return {"ok": True}
+    await db.groups.update_one(
+        {"id": group_id},
+        {"$push": {"items": {"product_id": body.product_id, "added_by": user["id"], "at": now_iso()}}}
+    )
+    return {"ok": True}
+
+
+@api.delete("/groups/{group_id}/items/{product_id}")
+async def remove_group_item(group_id: str, product_id: str, user: dict = Depends(current_user)):
+    g = await db.groups.find_one({"id": group_id, "member_ids": user["id"]})
+    if not g:
+        raise HTTPException(404, "Not a member")
+    await db.groups.update_one(
+        {"id": group_id},
+        {"$pull": {"items": {"product_id": product_id}}}
+    )
+    return {"ok": True}
+
+
+@api.post("/groups/{group_id}/react")
+async def react(group_id: str, body: GroupReactionIn, user: dict = Depends(current_user)):
+    g = await db.groups.find_one({"id": group_id, "member_ids": user["id"]})
+    if not g:
+        raise HTTPException(404, "Not a member")
+    # remove previous reaction from this user on this product, then push new
+    await db.groups.update_one(
+        {"id": group_id},
+        {"$pull": {"reactions": {"user_id": user["id"], "product_id": body.product_id}}}
+    )
+    await db.groups.update_one(
+        {"id": group_id},
+        {"$push": {"reactions": {
+            "product_id": body.product_id, "user_id": user["id"],
+            "user_name": user["name"], "emoji": body.emoji, "at": now_iso(),
+        }}}
+    )
+    return {"ok": True}
+
+
+class GroupCommentIn(BaseModel):
+    product_id: str
+    text: str
+
+
+@api.post("/groups/{group_id}/comment")
+async def group_comment(group_id: str, body: GroupCommentIn, user: dict = Depends(current_user)):
+    g = await db.groups.find_one({"id": group_id, "member_ids": user["id"]})
+    if not g:
+        raise HTTPException(404, "Not a member")
+    await db.groups.update_one(
+        {"id": group_id},
+        {"$push": {"comments": {
+            "product_id": body.product_id, "user_id": user["id"],
+            "user_name": user["name"], "text": body.text, "at": now_iso(),
+        }}}
+    )
+    return {"ok": True}
+
+
+# =============== WEATHER-AWARE FEED ================
+def _climate_tags(temp_c: float, precipitation: float, wind_kph: float) -> List[str]:
+    tags = []
+    if temp_c >= 28:
+        tags += ["summer", "light", "breathable"]
+    elif temp_c >= 18:
+        tags += ["transitional", "layering"]
+    elif temp_c >= 10:
+        tags += ["cozy", "layering"]
+    else:
+        tags += ["winter", "cozy", "warm"]
+    if precipitation > 0.2:
+        tags += ["rain-ready"]
+    if wind_kph > 25:
+        tags += ["outerwear"]
+    return tags
+
+
+@api.get("/weather/feed")
+async def weather_feed(lat: float, lon: float, user: dict = Depends(current_user)):
+    """Free Open-Meteo API, no key required. Falls back to a sensible default on error."""
+    weather = {"temp_c": None, "precipitation": 0, "wind_kph": 0, "source": "unknown"}
+    try:
+        r = _req.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": lat, "longitude": lon,
+                "current": "temperature_2m,precipitation,wind_speed_10m",
+                "timezone": "auto",
+            },
+            timeout=6,
+        )
+        if r.status_code == 200:
+            body = r.json()
+            if not body.get("error"):
+                cur = body.get("current") or {}
+                if cur.get("temperature_2m") is not None:
+                    weather = {
+                        "temp_c": cur.get("temperature_2m"),
+                        "precipitation": cur.get("precipitation") or 0,
+                        "wind_kph": cur.get("wind_speed_10m") or 0,
+                        "source": "open-meteo",
+                    }
+    except Exception as e:
+        log.warning(f"weather fetch failed: {e}")
+
+    # Fallback default when live data is unavailable
+    if weather.get("temp_c") is None:
+        # Rough seasonal estimate for the northern hemisphere (India-centric MVP default)
+        month = datetime.now(timezone.utc).month
+        weather["temp_c"] = {12: 18, 1: 18, 2: 20, 3: 26, 4: 30, 5: 32, 6: 30, 7: 28, 8: 27, 9: 27, 10: 25, 11: 22}.get(month, 24)
+        weather["source"] = "seasonal-estimate"
+
+    tags = _climate_tags(
+        weather.get("temp_c") or 22,
+        weather.get("precipitation") or 0,
+        weather.get("wind_kph") or 0,
+    )
+
+    items = await db.products.find({}, {"_id": 0}).to_list(300)
+    for it in items:
+        enrich_sustainability(it)
+        it["ai"] = compute_confidence(user, it)
+        # climate score based on tag overlap + category heuristic
+        overlap = len(set(it.get("tags", [])) & set(tags))
+        cat = it.get("category", "")
+        hot = (weather.get("temp_c") or 22) >= 25
+        cold = (weather.get("temp_c") or 22) < 15
+        boost = 0
+        if hot and cat in ("Tops", "Dresses", "Bottoms"):
+            boost += 5
+        if hot and cat == "Outerwear":
+            boost -= 15
+        if cold and cat == "Outerwear":
+            boost += 15
+        it["climate_score"] = round(overlap * 8 + boost + it["ai"]["score"] * 0.4, 1)
+
+    items.sort(key=lambda x: -x["climate_score"])
+    return {
+        "weather": weather,
+        "climate_tags": tags,
+        "items": items[:12],
+    }
+
+
+# =============== AI ALTERATION ADVISOR ================
+@api.get("/products/{product_id}/alterations")
+async def alterations(product_id: str, user: dict = Depends(current_user)):
+    p = await db.products.find_one({"id": product_id}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Product not found")
+    pred = predict_size(user, p)
+    conf = pred.get("confidence", 100)
+    if conf >= 70 or conf < 55:
+        # 70+ = perfect, don't recommend alterations; <55 = swap size instead
+        return {"advisable": False, "confidence": conf, "suggestions": []}
+
+    profile = user.get("body_profile") or {}
+    cat = p.get("category", "").lower()
+    sugs = []
+    if cat == "bottoms":
+        h = profile.get("height_cm") or 165
+        if h < 160:
+            sugs.append({"area": "Hem", "action": "Shorten hem by 3-5 cm to prevent bunching."})
+        if h > 175:
+            sugs.append({"area": "Hem", "action": "Ask for extra 2 cm hem allowance if available."})
+        sugs.append({"area": "Waist", "action": "Take in the waist by 1-2 cm for a cleaner drape."})
+    elif cat == "tops":
+        sugs.append({"area": "Sleeves", "action": "Shorten sleeve length by 1-2 cm for balanced proportion."})
+        sugs.append({"area": "Sides", "action": "Slight side-seam nip (~1 cm) for a more tailored line."})
+    elif cat == "dresses":
+        sugs.append({"area": "Straps", "action": "Adjust straps up by ~1 cm to raise the neckline."})
+        sugs.append({"area": "Waist", "action": "Add a subtle waist dart for definition."})
+    elif cat == "outerwear":
+        sugs.append({"area": "Sleeves", "action": "Shorten sleeves to hit the wrist bone (typically 1-2 cm)."})
+        sugs.append({"area": "Shoulders", "action": "If shoulders sit past your natural shoulder, ask a tailor to rework the shoulder seam."})
+    else:
+        sugs.append({"area": "General", "action": "Take a fit photo to a tailor for a personalised adjustment."})
+
+    return {
+        "advisable": True,
+        "confidence": conf,
+        "predicted_size": pred.get("size"),
+        "note": "Fit is close but not perfect — small alterations can make this piece feel bespoke.",
+        "suggestions": sugs,
+    }
+
+
 # =============== MISC ================
 @api.get("/")
 async def root():
