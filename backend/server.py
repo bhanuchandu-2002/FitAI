@@ -6,8 +6,13 @@ from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List, Any
 
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, status
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, status, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
+import base64
+import re
+import io
+import requests as _req
+from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -688,6 +693,398 @@ async def admin_stats(user: dict = Depends(require_admin)):
 async def admin_users(user: dict = Depends(require_admin)):
     users = await db.users.find({}, {"_id": 0, "password": 0}).sort("created_at", -1).limit(100).to_list(100)
     return users
+
+
+# =============== DIGITAL TWIN (Nano Banana) ================
+async def _generate_image(prompt: str, ref_b64: Optional[str] = None) -> Optional[str]:
+    """Returns base64 png data (no prefix). None on failure."""
+    from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
+    try:
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"twin-{uuid.uuid4()}",
+            system_message="You are an expert fashion visual AI.",
+        ).with_model("gemini", "gemini-3.1-flash-image-preview").with_params(modalities=["image", "text"])
+
+        msg = UserMessage(text=prompt, file_contents=[ImageContent(ref_b64)] if ref_b64 else None)
+        _text, images = await chat.send_message_multimodal_response(msg)
+        if images:
+            return images[0]["data"]
+    except Exception as e:
+        log.exception(f"Image gen failed: {e}")
+    return None
+
+
+async def _fetch_url_bytes_b64(url: str) -> Optional[str]:
+    try:
+        r = _req.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
+        if r.status_code == 200:
+            return base64.b64encode(r.content).decode()
+    except Exception:
+        pass
+    return None
+
+
+@api.post("/twin/selfie")
+async def upload_selfie(file: UploadFile = File(...), user: dict = Depends(current_user)):
+    data = await file.read()
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(400, "Image too large (max 5MB)")
+    b64 = base64.b64encode(data).decode()
+    await db.users.update_one({"id": user["id"]}, {"$set": {"selfie_b64": b64}})
+    return {"ok": True}
+
+
+@api.delete("/twin/selfie")
+async def delete_selfie(user: dict = Depends(current_user)):
+    await db.users.update_one({"id": user["id"]}, {"$unset": {"selfie_b64": ""}})
+    return {"ok": True}
+
+
+@api.post("/twin/avatar")
+async def generate_avatar(user: dict = Depends(current_user)):
+    """Generate a stylized AI avatar from body profile (no selfie needed)."""
+    profile = user.get("body_profile", {}) or {}
+    gender = profile.get("gender") or "person"
+    height = profile.get("height_cm") or 165
+    style = ", ".join(profile.get("style_prefs") or []) or "modern casual"
+    prompt = (
+        f"Full-body fashion illustration of a young {gender} model, "
+        f"~{int(height)}cm tall, {style} style, neutral pose facing camera, "
+        "plain minimalist studio background, editorial fashion magazine aesthetic, "
+        "soft natural lighting, high detail, no clothing branding."
+    )
+    img_b64 = await _generate_image(prompt)
+    if not img_b64:
+        raise HTTPException(502, "Avatar generation failed")
+    await db.users.update_one({"id": user["id"]}, {"$set": {"avatar_b64": img_b64}})
+    return {"image": f"data:image/png;base64,{img_b64}"}
+
+
+@api.get("/twin/avatar")
+async def get_avatar(user: dict = Depends(current_user)):
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0, "avatar_b64": 1, "selfie_b64": 1})
+    return {
+        "has_avatar": bool(u.get("avatar_b64")),
+        "has_selfie": bool(u.get("selfie_b64")),
+        "avatar": f"data:image/png;base64,{u['avatar_b64']}" if u.get("avatar_b64") else None,
+    }
+
+
+@api.post("/twin/tryon/{product_id}")
+async def try_on(product_id: str, use_selfie: bool = False, user: dict = Depends(current_user)):
+    """Composite product onto user's avatar or selfie."""
+    p = await db.products.find_one({"id": product_id}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Product not found")
+
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    person_b64 = u.get("selfie_b64") if use_selfie else u.get("avatar_b64")
+    if not person_b64:
+        raise HTTPException(400, "Generate an avatar or upload a selfie first")
+
+    # Fetch product image
+    product_b64 = await _fetch_url_bytes_b64(p["image"])
+
+    prompt = (
+        f"Take the person in the reference image and dress them in this {p['category'].lower()}: "
+        f"a {', '.join(p.get('colors', ['neutral'])[:1])} {p['name']} by {p['brand']}. "
+        "Keep the person's face, hair, and body proportions identical. "
+        "Realistic fashion photography, studio lighting, natural garment drape, no logo alteration."
+    )
+
+    ref = person_b64
+    if product_b64:
+        # if we have both images, prompt with both by concatenating context. Nano Banana takes 1 ref image well; prioritise person.
+        prompt = (
+            f"Dress the person in the reference image with this garment: {p['name']} "
+            f"({p['category']}, {p['brand']}, color {p.get('colors', ['neutral'])[0]}). "
+            "Preserve the person's face, hair, skin tone, and pose exactly. "
+            "Realistic fashion photo, studio background, natural drape."
+        )
+
+    img_b64 = await _generate_image(prompt, ref_b64=ref)
+    if not img_b64:
+        raise HTTPException(502, "Try-on generation failed. Try again in a moment.")
+
+    # persist
+    await db.tryons.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "product_id": product_id,
+        "image_b64": img_b64,
+        "created_at": now_iso(),
+    })
+    return {"image": f"data:image/png;base64,{img_b64}"}
+
+
+# =============== OUTFIT / LOOKS ================
+class LookIn(BaseModel):
+    name: str
+    product_ids: List[str]
+    occasion: Optional[str] = None
+
+
+@api.post("/looks")
+async def create_look(body: LookIn, user: dict = Depends(current_user)):
+    if not body.product_ids:
+        raise HTTPException(400, "A look needs at least one item")
+    doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "name": body.name,
+        "product_ids": body.product_ids,
+        "occasion": body.occasion,
+        "caption": None,
+        "created_at": now_iso(),
+    }
+    await db.looks.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.get("/looks")
+async def list_looks(user: dict = Depends(current_user)):
+    looks = await db.looks.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    all_ids = list({pid for l in looks for pid in l["product_ids"]})
+    prods = await db.products.find({"id": {"$in": all_ids}}, {"_id": 0}).to_list(200) if all_ids else []
+    pmap = {p["id"]: p for p in prods}
+    for l in looks:
+        l["items"] = [pmap[pid] for pid in l["product_ids"] if pid in pmap]
+    return looks
+
+
+@api.get("/looks/{look_id}")
+async def get_look(look_id: str, user: dict = Depends(current_user)):
+    l = await db.looks.find_one({"id": look_id, "user_id": user["id"]}, {"_id": 0})
+    if not l:
+        raise HTTPException(404, "Look not found")
+    prods = await db.products.find({"id": {"$in": l["product_ids"]}}, {"_id": 0}).to_list(20)
+    pmap = {p["id"]: p for p in prods}
+    l["items"] = [pmap[pid] for pid in l["product_ids"] if pid in pmap]
+    return l
+
+
+@api.delete("/looks/{look_id}")
+async def delete_look(look_id: str, user: dict = Depends(current_user)):
+    await db.looks.delete_one({"id": look_id, "user_id": user["id"]})
+    return {"ok": True}
+
+
+@api.post("/looks/{look_id}/caption")
+async def caption_look(look_id: str, user: dict = Depends(current_user)):
+    """Generate a stylist caption for the look with Claude."""
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+
+    l = await db.looks.find_one({"id": look_id, "user_id": user["id"]}, {"_id": 0})
+    if not l:
+        raise HTTPException(404, "Look not found")
+    prods = await db.products.find({"id": {"$in": l["product_ids"]}}, {"_id": 0}).to_list(20)
+    if not prods:
+        raise HTTPException(400, "No products in this look")
+
+    items = "; ".join(f"{p['name']} by {p['brand']} ({p['category']})" for p in prods)
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"caption-{look_id}",
+        system_message="You are a chic fashion editor. Write short, evocative outfit captions.",
+    ).with_model("anthropic", "claude-sonnet-5")
+
+    msg = UserMessage(text=(
+        f"Write a 2-sentence stylist caption for this outfit named '{l['name']}' "
+        f"{'(occasion: ' + l['occasion'] + ')' if l.get('occasion') else ''}. "
+        f"Items: {items}. Make it confident and Instagram-worthy."
+    ))
+    resp = await chat.send_message(msg)
+    caption = (resp.text if hasattr(resp, "text") else str(resp)).strip()
+    await db.looks.update_one({"id": look_id}, {"$set": {"caption": caption}})
+    return {"caption": caption}
+
+
+# =============== MARKETPLACE INGEST ================
+class IngestIn(BaseModel):
+    url: str
+
+
+def _guess_category(text: str) -> str:
+    t = text.lower()
+    if any(k in t for k in ["shoe", "sneaker", "sandal", "boot", "loafer"]):
+        return "Shoes"
+    if any(k in t for k in ["dress", "gown"]):
+        return "Dresses"
+    if any(k in t for k in ["jean", "pant", "trouser", "chino", "cargo", "skirt", "short"]):
+        return "Bottoms"
+    if any(k in t for k in ["jacket", "coat", "blazer", "bomber"]):
+        return "Outerwear"
+    if any(k in t for k in ["bag", "belt", "watch", "sunglass", "wallet", "cap", "hat", "scarf"]):
+        return "Accessories"
+    return "Tops"
+
+
+def _guess_brand(text: str) -> str:
+    known = ["Nike", "Adidas", "Zara", "H&M", "Uniqlo", "Levi's", "Puma", "Reebok",
+             "Mango", "Coach", "Gucci", "Dickies", "Urban Outfitters", "Ralph Lauren",
+             "Tommy Hilfiger", "Roadster", "HRX", "Wrogn", "Highlander", "Louis Philippe"]
+    for b in known:
+        if b.lower() in text.lower():
+            return b
+    return "Marketplace"
+
+
+async def _scrape_product(url: str) -> dict:
+    """Try to scrape a product page. Returns partial dict; caller fills gaps via LLM."""
+    result = {"source_url": url}
+    try:
+        r = _req.get(url, timeout=8, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/121 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+        })
+        if r.status_code != 200:
+            return result
+        soup = BeautifulSoup(r.text, "lxml")
+
+        # title
+        title = None
+        og_title = soup.find("meta", property="og:title")
+        if og_title and og_title.get("content"):
+            title = og_title["content"]
+        else:
+            t = soup.find("title")
+            title = t.get_text(strip=True) if t else None
+        result["name"] = (title or "").split("|")[0].split(" - ")[0].strip()[:120]
+
+        # image
+        og_img = soup.find("meta", property="og:image")
+        if og_img and og_img.get("content"):
+            result["image"] = og_img["content"]
+        else:
+            img = soup.find("img")
+            if img and img.get("src"):
+                result["image"] = img["src"]
+
+        # description
+        og_desc = soup.find("meta", property="og:description") or soup.find("meta", attrs={"name": "description"})
+        if og_desc and og_desc.get("content"):
+            result["description"] = og_desc["content"][:400]
+
+        # price hunt
+        text = soup.get_text(" ", strip=True)
+        m = re.search(r"[₹$€£]\s?([0-9][0-9,]{2,})", text)
+        if m:
+            try:
+                result["price"] = float(m.group(1).replace(",", ""))
+            except ValueError:
+                pass
+    except Exception as e:
+        log.warning(f"scrape failed: {e}")
+    return result
+
+
+async def _enrich_with_llm(url: str, scraped: dict) -> dict:
+    """Fill missing product fields using Claude, guided by whatever we scraped + URL slug."""
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    import json as _json
+
+    slug_hint = url.rsplit("/", 1)[-1].replace("-", " ").replace("_", " ")[:120]
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"ingest-{uuid.uuid4()}",
+        system_message=(
+            "You extract structured fashion product data. Reply with ONLY valid minified JSON, "
+            "no prose, no code fences."
+        ),
+    ).with_model("anthropic", "claude-sonnet-5")
+
+    prompt = (
+        f"URL: {url}\n"
+        f"Scraped title: {scraped.get('name') or slug_hint}\n"
+        f"Scraped description: {scraped.get('description') or ''}\n"
+        f"Scraped price: {scraped.get('price') or ''}\n\n"
+        'Return JSON with keys: name (short 3-6 words), brand, category '
+        '(one of Tops, Bottoms, Dresses, Outerwear, Shoes, Accessories), '
+        'price (INR integer, estimate if unknown), '
+        'sizes (array of strings, use ["XS","S","M","L","XL"] for apparel or ["6","7","8","9","10"] for shoes '
+        'or ["One Size"] for accessories), '
+        'colors (array of 1-3 color words), '
+        'tags (array of 2-4 style tags), '
+        'gender (one of women, men, unisex), '
+        'description (1 sentence, chic).'
+    )
+    try:
+        resp = await chat.send_message(UserMessage(text=prompt))
+        raw = (resp.text if hasattr(resp, "text") else str(resp)).strip()
+        # strip code fences if any
+        raw = re.sub(r"^```(?:json)?\s*", "", raw)
+        raw = re.sub(r"\s*```$", "", raw)
+        data = _json.loads(raw)
+        return data
+    except Exception as e:
+        log.warning(f"LLM enrich failed: {e}")
+        # basic fallback
+        return {
+            "name": scraped.get("name") or slug_hint.title() or "Marketplace Item",
+            "brand": _guess_brand(scraped.get("name", "") + " " + url),
+            "category": _guess_category(scraped.get("name", "") + " " + url),
+            "price": scraped.get("price") or 1999,
+            "sizes": ["S", "M", "L"],
+            "colors": ["Neutral"],
+            "tags": ["marketplace"],
+            "gender": "unisex",
+            "description": scraped.get("description") or "Marketplace-sourced piece.",
+        }
+
+
+@api.post("/admin/ingest")
+async def ingest_product(body: IngestIn, admin: dict = Depends(require_admin)):
+    scraped = await _scrape_product(body.url)
+    enriched = await _enrich_with_llm(body.url, scraped)
+
+    doc = {
+        "id": str(uuid.uuid4()),
+        "name": enriched.get("name") or "Marketplace Item",
+        "brand": enriched.get("brand") or "Marketplace",
+        "category": enriched.get("category") or "Tops",
+        "price": int(enriched.get("price") or scraped.get("price") or 1999),
+        "currency": "INR",
+        "image": scraped.get("image") or "https://images.unsplash.com/photo-1520975922284-4c31af5b5cdd?w=800",
+        "sizes": enriched.get("sizes") or ["S", "M", "L"],
+        "colors": enriched.get("colors") or ["Neutral"],
+        "tags": (enriched.get("tags") or []) + ["marketplace"],
+        "gender": enriched.get("gender") or "unisex",
+        "description": enriched.get("description") or "",
+        "source_url": body.url,
+        "created_at": now_iso(),
+    }
+    await db.products.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+# =============== VOICE (Whisper) ================
+@api.post("/voice/transcribe")
+async def voice_transcribe(file: UploadFile = File(...), user: dict = Depends(current_user)):
+    from emergentintegrations.llm.openai import OpenAISpeechToText
+
+    raw = await file.read()
+    if len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(400, "Audio too large (max 25MB)")
+
+    buf = io.BytesIO(raw)
+    # openai infers content-type from filename ext
+    ext = (file.filename or "audio.webm").rsplit(".", 1)[-1].lower()
+    if ext not in ("mp3", "mp4", "mpeg", "mpga", "m4a", "wav", "webm"):
+        ext = "webm"
+    buf.name = f"clip.{ext}"
+
+    stt = OpenAISpeechToText(api_key=EMERGENT_LLM_KEY)
+    try:
+        resp = await stt.transcribe(file=buf, model="whisper-1", response_format="json")
+        text = resp.text if hasattr(resp, "text") else str(resp)
+        return {"text": text}
+    except Exception as e:
+        log.exception("whisper failed")
+        raise HTTPException(502, f"Transcription failed: {str(e)[:120]}")
 
 
 # =============== MISC ================

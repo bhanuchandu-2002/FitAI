@@ -30,6 +30,12 @@ Build interactive frontend + backend for FitAI, an AI-powered Commerce Decision 
 - Admin: KPIs (users, products, wishlists, closet, chat), category breakdown, top wishlisted, users table
 - Editorial UI: landing (Tetris grid hero), shop, PDP (with dark AI Explainability Bento), feed, closet, profile, admin (dark noise-bg)
 
+### Round 2 (Feb 2026)
+- **Digital Twin**: Gemini Nano Banana virtual try-on — style avatar generated from body profile OR selfie upload; composite render endpoint at `/twin/tryon/{id}`
+- **Outfit Builder / Look Book**: full CRUD at `/looks`, closet-picker dialog, Claude-written stylist captions
+- **Marketplace Ingest**: admin URL paste → BeautifulSoup scrape + Claude enrichment → new product with `marketplace` tag
+- **Voice Stylist**: browser MediaRecorder → OpenAI Whisper `/voice/transcribe` → auto-sends → SpeechSynthesis TTS reads response
+
 ## Prioritized Backlog
 - **P1**: Debounced live search on /shop, Order/checkout flow, Product image gallery, Persistent chat session across reloads.
 - **P2**: Digital Twin / avatar preview, Outfit builder in Closet, Real marketplace product ingest (Amazon/Myntra integration), Voice stylist, Motion Intelligence.

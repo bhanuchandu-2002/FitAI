@@ -1,16 +1,40 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
-import { Users, ShoppingBag, Heart, Shirt, MessageSquare } from "lucide-react";
+import { Users, ShoppingBag, Heart, Shirt, MessageSquare, Download } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 export default function Admin() {
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [err, setErr] = useState(null);
+  const [ingestUrl, setIngestUrl] = useState("");
+  const [ingesting, setIngesting] = useState(false);
+  const [lastIngested, setLastIngested] = useState(null);
 
-  useEffect(() => {
+  const loadStats = () => {
     api.get("/admin/stats").then(({ data }) => setStats(data)).catch((e) => setErr(e.response?.data?.detail || "Access denied"));
     api.get("/admin/users").then(({ data }) => setUsers(data)).catch(() => {});
-  }, []);
+  };
+
+  useEffect(() => { loadStats(); }, []);
+
+  const ingest = async () => {
+    if (!ingestUrl.trim()) return;
+    setIngesting(true);
+    try {
+      const { data } = await api.post("/admin/ingest", { url: ingestUrl.trim() });
+      setLastIngested(data);
+      setIngestUrl("");
+      toast.success(`Ingested: ${data.name}`);
+      loadStats();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || "Ingest failed");
+    } finally {
+      setIngesting(false);
+    }
+  };
 
   if (err) return <div className="max-w-7xl mx-auto p-16 text-center text-neutral-500">{err}</div>;
   if (!stats) return <div className="max-w-7xl mx-auto p-16 text-neutral-500">Loading admin…</div>;
@@ -43,7 +67,40 @@ export default function Admin() {
           ))}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-10">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+          <div className="p-6 border border-white/10 rounded-md bg-white/5">
+            <div className="overline text-white/50 mb-4 flex items-center gap-2">
+              <Download className="w-3 h-3" /> Marketplace ingest
+            </div>
+            <p className="text-xs text-white/50 mb-3">Paste a product URL (Myntra, Amazon, Zara, etc). We scrape + enrich with Claude.</p>
+            <div className="flex gap-2">
+              <Input
+                data-testid="ingest-url"
+                value={ingestUrl}
+                onChange={(e) => setIngestUrl(e.target.value)}
+                placeholder="https://www.myntra.com/tshirts/..."
+                className="bg-white/5 border-white/20 text-white placeholder:text-white/30"
+              />
+              <Button
+                data-testid="ingest-btn"
+                onClick={ingest}
+                disabled={ingesting || !ingestUrl.trim()}
+                className="rounded-full bg-orange-500 hover:bg-orange-600 shrink-0"
+              >
+                {ingesting ? "..." : "Ingest"}
+              </Button>
+            </div>
+            {lastIngested && (
+              <div className="mt-4 flex gap-3 items-center border border-emerald-500/30 rounded-md p-3 bg-emerald-500/10">
+                <img src={lastIngested.image} alt="" className="w-12 h-12 rounded object-cover" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm truncate">{lastIngested.name}</div>
+                  <div className="text-xs text-white/50">{lastIngested.brand} · ₹{lastIngested.price}</div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="p-6 border border-white/10 rounded-md bg-white/5">
             <div className="overline text-white/50 mb-4">Products by category</div>
             <div className="space-y-3">

@@ -3,11 +3,12 @@ import { useParams, Link } from "react-router-dom";
 import api from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Heart, Ruler, Sparkles, TrendingUp, Shirt } from "lucide-react";
+import { Heart, Ruler, Sparkles, TrendingUp, Shirt, Wand2 } from "lucide-react";
 import ProductCard from "@/components/ProductCard";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { Progress } from "@/components/ui/progress";
+import TryOnDialog from "@/components/TryOnDialog";
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -15,6 +16,7 @@ export default function ProductDetail() {
   const [p, setP] = useState(null);
   const [alts, setAlts] = useState([]);
   const [selectedSize, setSelectedSize] = useState(null);
+  const [tryOnOpen, setTryOnOpen] = useState(false);
 
   const load = async () => {
     const { data } = await api.get(`/products/${id}`);
@@ -115,6 +117,17 @@ export default function ProductDetail() {
             </Button>
           </div>
 
+          {user && (
+            <Button
+              data-testid="pdp-tryon"
+              onClick={() => setTryOnOpen(true)}
+              variant="outline"
+              className="w-full h-12 rounded-full border-orange-500 text-orange-600 hover:bg-orange-500 hover:text-white transition-colors duration-200"
+            >
+              <Wand2 className="w-4 h-4 mr-2" /> Try it on with Digital Twin
+            </Button>
+          )}
+
           {/* AI Explainability Bento */}
           {user && conf !== undefined && (
             <div className="bg-[#0F0F0F] text-white rounded-lg p-6 noise-bg" data-testid="ai-explain-panel">
@@ -183,6 +196,8 @@ export default function ProductDetail() {
           </div>
         </section>
       )}
+
+      {p && <TryOnDialog open={tryOnOpen} onOpenChange={setTryOnOpen} product={p} />}
     </div>
   );
 }
