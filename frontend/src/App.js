@@ -14,6 +14,8 @@ import Closet from "@/pages/Closet";
 import Profile from "@/pages/Profile";
 import Admin from "@/pages/Admin";
 import Looks from "@/pages/Looks";
+import Plan from "@/pages/Plan";
+import PublicLook from "@/pages/PublicLook";
 import { Toaster } from "@/components/ui/sonner";
 
 const Protected = ({ children }) => {
@@ -50,6 +52,8 @@ function Shell() {
           <Route path="/wishlist" element={<Protected><Wishlist /></Protected>} />
           <Route path="/closet" element={<Protected><Closet /></Protected>} />
           <Route path="/looks" element={<Protected><Looks /></Protected>} />
+          <Route path="/plan" element={<Protected><Plan /></Protected>} />
+          <Route path="/l/:shareId" element={<PublicLook />} />
           <Route path="/profile" element={<Protected><Profile /></Protected>} />
           <Route path="/admin" element={<AdminOnly><Admin /></AdminOnly>} />
         </Routes>

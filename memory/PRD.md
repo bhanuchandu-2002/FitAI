@@ -36,6 +36,12 @@ Build interactive frontend + backend for FitAI, an AI-powered Commerce Decision 
 - **Marketplace Ingest**: admin URL paste → BeautifulSoup scrape + Claude enrichment → new product with `marketplace` tag
 - **Voice Stylist**: browser MediaRecorder → OpenAI Whisper `/voice/transcribe` → auto-sends → SpeechSynthesis TTS reads response
 
+### Round 3 (Feb 2026)
+- **Sustainability Score**: Every product carries `fabric`, `eco_score` (0-100), and `eco_rating` (A-E). Compact eco badge on cards; full sustainability panel on PDP.
+- **Occasion Planner** (`/plan`): user picks an event chip or types their own → Claude assembles closet items + shop suggestions with a stylist's note.
+- **Share Look**: every look has a `share_id`; public unauthenticated `/l/{share_id}` route shows a shoppable look page with owner name, total value, and CTA.
+- **Return Prediction**: PDP shows amber warning banner + size up/down buttons when fit confidence < 60%.
+
 ## Prioritized Backlog
 - **P1**: Debounced live search on /shop, Order/checkout flow, Product image gallery, Persistent chat session across reloads.
 - **P2**: Digital Twin / avatar preview, Outfit builder in Closet, Real marketplace product ingest (Amazon/Myntra integration), Voice stylist, Motion Intelligence.

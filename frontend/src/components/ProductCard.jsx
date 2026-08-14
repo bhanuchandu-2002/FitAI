@@ -3,6 +3,7 @@ import { Heart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import api from "@/lib/api";
 import { toast } from "sonner";
+import EcoBadge from "@/components/EcoBadge";
 
 export default function ProductCard({ product, onWishlistChanged }) {
   const conf = product.ai?.score;
@@ -33,6 +34,11 @@ export default function ProductCard({ product, onWishlistChanged }) {
           <div className="absolute top-3 left-3 glass px-2.5 py-1 rounded-full flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
             <span className="font-mono text-[10px] font-medium">{conf}% MATCH</span>
+          </div>
+        )}
+        {product.eco_rating && (
+          <div className="absolute bottom-3 left-3">
+            <EcoBadge rating={product.eco_rating} score={product.eco_score} compact />
           </div>
         )}
         <button

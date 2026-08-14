@@ -24,6 +24,7 @@ export default function Navbar({ onOpenChat }) {
         <nav className="hidden md:flex items-center gap-8 text-sm">
           <Link to="/shop" data-testid="nav-shop" className="hover:text-orange-600 transition-colors duration-200">Shop</Link>
           <Link to="/feed" data-testid="nav-feed" className="hover:text-orange-600 transition-colors duration-200">For You</Link>
+          {user && <Link to="/plan" data-testid="nav-plan" className="hover:text-orange-600 transition-colors duration-200">Plan</Link>}
           {user && <Link to="/closet" data-testid="nav-closet" className="hover:text-orange-600 transition-colors duration-200">Closet</Link>}
           {user && <Link to="/looks" data-testid="nav-looks" className="hover:text-orange-600 transition-colors duration-200">Looks</Link>}
           {user && <Link to="/wishlist" data-testid="nav-wishlist" className="hover:text-orange-600 transition-colors duration-200">Wishlist</Link>}
@@ -66,6 +67,9 @@ export default function Navbar({ onOpenChat }) {
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => nav("/looks")} data-testid="menu-looks">
                   <Sparkles className="w-4 h-4 mr-2" /> Look Book
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => nav("/plan")} data-testid="menu-plan">
+                  <Sparkles className="w-4 h-4 mr-2" /> Occasion Planner
                 </DropdownMenuItem>
                 {user.role === "admin" && (
                   <DropdownMenuItem onClick={() => nav("/admin")} data-testid="menu-admin">

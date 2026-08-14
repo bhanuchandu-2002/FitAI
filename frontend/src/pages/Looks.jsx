@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { Plus, Trash2, Sparkles, Bookmark } from "lucide-react";
+import { Plus, Trash2, Sparkles, Bookmark, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
@@ -127,6 +127,24 @@ export default function Looks() {
                 >
                   <Sparkles className="w-3 h-3 mr-1.5" /> Write AI caption
                 </Button>
+              )}
+              {l.share_id && (
+                <div className="mt-3 pt-3 border-t flex items-center justify-between gap-2">
+                  <div className="text-xs text-neutral-500 truncate">
+                    /l/{l.share_id}
+                  </div>
+                  <button
+                    data-testid={`look-share-${l.id}`}
+                    onClick={() => {
+                      const url = `${window.location.origin}/l/${l.share_id}`;
+                      navigator.clipboard.writeText(url);
+                      toast.success("Public link copied");
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full border border-black/20 hover:bg-black hover:text-white transition-colors duration-200"
+                  >
+                    <Share2 className="w-3 h-3" /> Share
+                  </button>
+                </div>
               )}
             </div>
           ))}

@@ -197,12 +197,56 @@ BRAND_SIZE_ADJ = {
 }
 
 
+# Deterministic sustainability data per product name for the seed set.
+# eco_score: 0-100 higher=better. rating: A/B/C/D/E.
+def _rate(score: int) -> str:
+    if score >= 80: return "A"
+    if score >= 65: return "B"
+    if score >= 50: return "C"
+    if score >= 35: return "D"
+    return "E"
+
+
+SUSTAINABILITY = {
+    "Oversized Cotton Tee": {"fabric": "100% organic cotton", "eco_score": 82},
+    "High-Rise Wide Leg Jeans": {"fabric": "98% cotton, 2% elastane", "eco_score": 58},
+    "Chunky Retro Sneaker": {"fabric": "Synthetic leather + rubber", "eco_score": 42},
+    "Air Jordan 1 Retro": {"fabric": "Full-grain leather + rubber", "eco_score": 48},
+    "Cropped Bomber Jacket": {"fabric": "70% recycled polyester, 30% cotton", "eco_score": 72},
+    "Slim Fit Chinos": {"fabric": "97% cotton, 3% spandex", "eco_score": 62},
+    "Silk Slip Dress": {"fabric": "80% viscose, 20% silk", "eco_score": 55},
+    "Ribbed Knit Cardigan": {"fabric": "50% recycled wool, 50% acrylic", "eco_score": 68},
+    "Pleated Mini Skirt": {"fabric": "100% polyester", "eco_score": 40},
+    "Leather Crossbody Bag": {"fabric": "Full-grain leather, cotton lining", "eco_score": 52},
+    "Oversized Blazer": {"fabric": "68% polyester, 30% viscose, 2% elastane", "eco_score": 45},
+    "Cargo Wide Pants": {"fabric": "100% ripstop cotton", "eco_score": 75},
+}
+
+
+def enrich_sustainability(p: dict) -> dict:
+    if p.get("eco_score") is None:
+        s = SUSTAINABILITY.get(p.get("name"), {"fabric": "Mixed fibres", "eco_score": 50})
+        p["fabric"] = s["fabric"]
+        p["eco_score"] = s["eco_score"]
+    p["eco_rating"] = _rate(p["eco_score"])
+    return p
+
+
 async def seed_products():
     count = await db.products.count_documents({})
     if count > 0:
+        # backfill sustainability fields on legacy docs if missing
+        async for doc in db.products.find({"eco_score": {"$exists": False}}):
+            s = SUSTAINABILITY.get(doc.get("name"), {"fabric": "Mixed fibres", "eco_score": 50})
+            await db.products.update_one(
+                {"_id": doc["_id"]},
+                {"$set": {"fabric": s["fabric"], "eco_score": s["eco_score"]}},
+            )
         return
     for p in SEED_PRODUCTS:
-        doc = {"id": str(uuid.uuid4()), "created_at": now_iso(), **p}
+        s = SUSTAINABILITY.get(p["name"], {"fabric": "Mixed fibres", "eco_score": 50})
+        doc = {"id": str(uuid.uuid4()), "created_at": now_iso(),
+               "fabric": s["fabric"], "eco_score": s["eco_score"], **p}
         await db.products.insert_one(doc)
     log.info(f"Seeded {len(SEED_PRODUCTS)} products")
 
@@ -247,6 +291,12 @@ async def seed_admin():
 async def on_startup():
     await seed_products()
     await seed_admin()
+    # backfill share_id on old looks
+    async for doc in db.looks.find({"share_id": {"$exists": False}}):
+        await db.looks.update_one(
+            {"_id": doc["_id"]},
+            {"$set": {"share_id": str(uuid.uuid4()).replace("-", "")[:12]}},
+        )
 
 
 # =============== AI HELPERS ================
@@ -421,6 +471,9 @@ async def list_products(
     elif sort == "price_desc":
         items.sort(key=lambda x: -x["price"])
 
+    for item in items:
+        enrich_sustainability(item)
+
     if user:
         for item in items:
             item["ai"] = compute_confidence(user, item)
@@ -434,6 +487,8 @@ async def trending():
     items = await db.products.find({"tags": "trending"}, {"_id": 0}).to_list(20)
     if not items:
         items = await db.products.find({}, {"_id": 0}).limit(6).to_list(6)
+    for item in items:
+        enrich_sustainability(item)
     return items
 
 
@@ -442,9 +497,29 @@ async def get_product(product_id: str, user: Optional[dict] = Depends(_get_optio
     p = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Product not found")
+    enrich_sustainability(p)
     if user:
         p["ai"] = compute_confidence(user, p)
         p["size_prediction"] = predict_size(user, p)
+        # return risk hint if confidence is low
+        conf = p["size_prediction"].get("confidence", 0)
+        if conf < 60 and p.get("sizes"):
+            cur = p["size_prediction"]["size"]
+            sizes = p["sizes"]
+            try:
+                idx = sizes.index(cur)
+                p["return_risk"] = {
+                    "level": "high" if conf < 45 else "medium",
+                    "message": f"Fit confidence is only {conf}%. Consider {sizes[idx-1]} (down) or {sizes[idx+1]} (up).",
+                    "size_down": sizes[idx-1] if idx > 0 else None,
+                    "size_up": sizes[idx+1] if idx < len(sizes)-1 else None,
+                }
+            except (ValueError, IndexError):
+                p["return_risk"] = {
+                    "level": "medium",
+                    "message": f"Fit confidence is only {conf}%. Check the size chart before buying.",
+                    "size_down": None, "size_up": None,
+                }
     return p
 
 
@@ -456,6 +531,8 @@ async def alternatives(product_id: str, user: Optional[dict] = Depends(_get_opti
     alts = await db.products.find(
         {"category": p["category"], "id": {"$ne": product_id}}, {"_id": 0}
     ).limit(6).to_list(6)
+    for a in alts:
+        enrich_sustainability(a)
     if user:
         for a in alts:
             a["ai"] = compute_confidence(user, a)
@@ -467,6 +544,7 @@ async def alternatives(product_id: str, user: Optional[dict] = Depends(_get_opti
 async def recommendations(user: dict = Depends(current_user)):
     items = await db.products.find({}, {"_id": 0}).to_list(200)
     for item in items:
+        enrich_sustainability(item)
         item["ai"] = compute_confidence(user, item)
     items.sort(key=lambda x: -x["ai"]["score"])
     return items[:12]
@@ -831,6 +909,7 @@ async def create_look(body: LookIn, user: dict = Depends(current_user)):
         raise HTTPException(400, "A look needs at least one item")
     doc = {
         "id": str(uuid.uuid4()),
+        "share_id": str(uuid.uuid4()).replace("-", "")[:12],
         "user_id": user["id"],
         "name": body.name,
         "product_ids": body.product_ids,
@@ -1085,6 +1164,96 @@ async def voice_transcribe(file: UploadFile = File(...), user: dict = Depends(cu
     except Exception as e:
         log.exception("whisper failed")
         raise HTTPException(502, f"Transcription failed: {str(e)[:120]}")
+
+
+# =============== OCCASION PLANNER ================
+class OccasionPlanIn(BaseModel):
+    occasion: str
+    budget: Optional[int] = None
+
+
+@api.post("/plan")
+async def occasion_plan(body: OccasionPlanIn, user: dict = Depends(current_user)):
+    """Assemble an outfit for a given occasion using closet + shop suggestions."""
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+    import json as _json
+
+    closet_docs = await db.closet.find({"user_id": user["id"]}, {"_id": 0}).to_list(200)
+    closet_ids = [c["product_id"] for c in closet_docs]
+    closet = await db.products.find({"id": {"$in": closet_ids}}, {"_id": 0}).to_list(200) if closet_ids else []
+    all_shop = await db.products.find({}, {"_id": 0}).to_list(300)
+    for p in closet + all_shop:
+        enrich_sustainability(p)
+
+    profile = user.get("body_profile", {}) or {}
+
+    def _p_line(p):
+        return f'{p["id"]}|{p["name"]}|{p["brand"]}|{p["category"]}|{",".join(p.get("colors",[])[:2])}|₹{p["price"]}'
+
+    closet_list = "\n".join(_p_line(p) for p in closet) or "(empty)"
+    shop_list = "\n".join(_p_line(p) for p in all_shop if p["id"] not in closet_ids)
+
+    budget_line = f"Total budget for new items: ₹{body.budget}." if body.budget else "No hard budget."
+
+    prompt = (
+        f"Assemble an outfit for the occasion: '{body.occasion}'.\n"
+        f"User style prefs: {', '.join(profile.get('style_prefs') or []) or 'not set'}. "
+        f"Gender: {profile.get('gender') or 'unspecified'}. "
+        f"Fav colors: {', '.join(profile.get('fav_colors') or []) or 'none'}.\n"
+        f"{budget_line}\n\n"
+        f"CLOSET (id|name|brand|category|colors|price):\n{closet_list}\n\n"
+        f"SHOP (id|name|brand|category|colors|price):\n{shop_list}\n\n"
+        "Pick 1-3 items already in the closet that fit the occasion. "
+        "Then suggest 1-3 items from SHOP that complete the look. "
+        "Return ONLY minified JSON like: "
+        '{"closet_ids":[...],"suggestion_ids":[...],"style_note":"one sentence rationale"}. '
+        "Do NOT invent IDs. If closet is empty, closet_ids can be []."
+    )
+
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"plan-{user['id']}",
+        system_message="You are a decisive fashion stylist. Reply with only compact JSON, no markdown fences.",
+    ).with_model("anthropic", "claude-sonnet-5")
+
+    try:
+        resp = await chat.send_message(UserMessage(text=prompt))
+        raw = (resp.text if hasattr(resp, "text") else str(resp)).strip()
+        raw = re.sub(r"^```(?:json)?\s*", "", raw)
+        raw = re.sub(r"\s*```$", "", raw)
+        data = _json.loads(raw)
+    except Exception as e:
+        log.exception("occasion plan LLM failed")
+        raise HTTPException(502, "Planner unavailable")
+
+    closet_map = {p["id"]: p for p in closet}
+    shop_map = {p["id"]: p for p in all_shop}
+    picked_closet = [closet_map[i] for i in (data.get("closet_ids") or []) if i in closet_map]
+    picked_shop = [shop_map[i] for i in (data.get("suggestion_ids") or []) if i in shop_map]
+
+    return {
+        "occasion": body.occasion,
+        "style_note": data.get("style_note", ""),
+        "closet": picked_closet,
+        "suggestions": picked_shop,
+    }
+
+
+# =============== PUBLIC SHARE LOOK ================
+@api.get("/public/looks/{share_id}")
+async def public_look(share_id: str):
+    l = await db.looks.find_one({"share_id": share_id}, {"_id": 0, "user_id": 0})
+    if not l:
+        raise HTTPException(404, "Look not found")
+    prods = await db.products.find({"id": {"$in": l["product_ids"]}}, {"_id": 0}).to_list(20)
+    for p in prods:
+        enrich_sustainability(p)
+    pmap = {p["id"]: p for p in prods}
+    l["items"] = [pmap[pid] for pid in l["product_ids"] if pid in pmap]
+    # owner name (public)
+    owner = await db.users.find_one({"id": (await db.looks.find_one({"share_id": share_id}))["user_id"]}, {"_id": 0, "name": 1})
+    l["owner_name"] = owner["name"] if owner else "A FitAI user"
+    return l
 
 
 # =============== MISC ================

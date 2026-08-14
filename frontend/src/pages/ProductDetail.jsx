@@ -3,12 +3,13 @@ import { useParams, Link } from "react-router-dom";
 import api from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Heart, Ruler, Sparkles, TrendingUp, Shirt, Wand2 } from "lucide-react";
+import { Heart, Ruler, Sparkles, TrendingUp, Shirt, Wand2, Leaf, AlertTriangle } from "lucide-react";
 import ProductCard from "@/components/ProductCard";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { Progress } from "@/components/ui/progress";
 import TryOnDialog from "@/components/TryOnDialog";
+import EcoBadge from "@/components/EcoBadge";
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -72,6 +73,67 @@ export default function ProductDetail() {
           </div>
 
           <p className="text-neutral-600 text-sm">{p.description}</p>
+
+          {/* Return risk warning - shown when fit confidence < 60 */}
+          {p.return_risk && (
+            <div className="border border-amber-400 bg-amber-50 rounded-md p-4" data-testid="return-risk-warning">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <div className="text-sm font-medium text-amber-900">Return risk detected</div>
+                  <p className="text-xs text-amber-800 mt-1">{p.return_risk.message}</p>
+                  {(p.return_risk.size_down || p.return_risk.size_up) && (
+                    <div className="mt-2 flex gap-2">
+                      {p.return_risk.size_down && (
+                        <button
+                          data-testid="risk-size-down"
+                          onClick={() => setSelectedSize(p.return_risk.size_down)}
+                          className="text-xs px-3 py-1 rounded-full bg-white border border-amber-400 hover:bg-amber-100 transition-colors duration-200"
+                        >
+                          Try size {p.return_risk.size_down}
+                        </button>
+                      )}
+                      {p.return_risk.size_up && (
+                        <button
+                          data-testid="risk-size-up"
+                          onClick={() => setSelectedSize(p.return_risk.size_up)}
+                          className="text-xs px-3 py-1 rounded-full bg-white border border-amber-400 hover:bg-amber-100 transition-colors duration-200"
+                        >
+                          Try size {p.return_risk.size_up}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Sustainability card */}
+          {p.eco_rating && (
+            <div className="border rounded-md p-4" data-testid="sustainability-panel">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Leaf className="w-4 h-4 text-emerald-600" />
+                  <span className="overline text-neutral-500">Sustainability</span>
+                </div>
+                <EcoBadge rating={p.eco_rating} score={p.eco_score} />
+              </div>
+              <div className="mt-3 flex items-center gap-4">
+                <div className="flex-1">
+                  <div className="text-xs text-neutral-500">Fabric composition</div>
+                  <div className="text-sm mt-0.5">{p.fabric}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-xs text-neutral-500">Eco score</div>
+                  <div className="font-mono text-lg">{p.eco_score}/100</div>
+                </div>
+              </div>
+              <div className="mt-2 h-1.5 rounded-full bg-neutral-100 overflow-hidden">
+                <div className="h-full bg-emerald-500 transition-all duration-500" style={{ width: `${p.eco_score}%` }} />
+              </div>
+            </div>
+          )}
 
           {/* Size selector */}
           <div>
