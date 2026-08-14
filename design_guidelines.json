@@ -1,0 +1,100 @@
+{
+  "typography": {
+    "headings": "Cormorant Garamond (Serif) - For elegant, high-fashion editorial hero and section titles.",
+    "body": "Outfit (Sans) - Clean, geometric, readable for UI and general text.",
+    "data_ai": "JetBrains Mono (Monospace) - For AI confidence scores, size predictions, and tech specs.",
+    "rules": "H1 max text-5xl to text-6xl. Use tracking-tighter for headings > 32px. Use tracking-[0.2em] uppercase for overlines. Never use Inter for headings."
+  },
+  "colors": {
+    "archetype": "Hybrid: Luxury Editorial (Monochrome) + Performance Pro (Precision AI)",
+    "base_light": "#FAFAFA",
+    "base_dark": "#0F0F0F",
+    "accent": "#FF4500",
+    "ai_success": "#10B981",
+    "surface_glass": "bg-white/70 backdrop-blur-xl border-white/40 (light) or bg-black/60 border-white/10 (dark)",
+    "rules": "High contrast. Avoid flat digital look; use tinted greys. Never use #7351B7 or #1B93A4. NEVER use transparent headers over images; use glassmorphism."
+  },
+  "visual enhancers": {
+    "surfaces": "Crystal Glassmorphism for floating navigation and AI Shopping Assistant popovers. Grid Borders for the Admin Dashboard and AI Size Prediction breakdown.",
+    "textures": "Subtle SVG noise overlay on dark AI sections to create a velvet/premium feel instead of flat black.",
+    "borders": "1px delicate inner stroke on all glass elements. Crisp edges."
+  },
+  "component name": "FitAI UI Kit",
+  "component_path": "src/components/ui/",
+  "grids": {
+    "marketing_home": "The 'Tetris' Grid (Mode A) - grid-cols-1 md:grid-cols-12 with wide gap-8. Highly asymmetric. Hero takes col-span-8, supporting image takes col-span-4.",
+    "dashboard_ai": "High Density Grid (Mode B) - grid-cols-1 md:grid-cols-4 tight gap-4. Every pixel utilized.",
+    "rules": "Grid items MUST be direct children. Containers with borders MUST have internal padding (p-6 or p-8)."
+  },
+  "layouts": {
+    "navigation": "Sticky top nav with crystal glassmorphism (z-50). Must be readable.",
+    "product_page": "Bento layout for 'Why this is recommended' AI explainability panel. Left-aligned forms.",
+    "ai_assistant": "Side panel (Sheet) or floating bottom-right widget. Never a full-screen takeover. 'Ask, suggest, summarize' pattern.",
+    "general": "Mobile-first. Generous spacing (p-8 to p-16). Optical alignment over geometric."
+  },
+  "motion": {
+    "scrolling": "Lenis smooth scrolling for premium editorial feel.",
+    "interactions": "Hover states on all interactive elements (lift up -translate-y-1, shadow-lg).",
+    "transitions": "Targeted transitions (e.g., transition-transform duration-300 ease-out). Never use 'transition-all'.",
+    "micro": "Staggered entrance for product catalog grids. Soft reveal for AI confidence scores."
+  },
+  "accessibility": {
+    "contrast": "APCA preferred. Min 4.5:1 for normal text, 3:1 for large. Buttons must have explicit hover text colors.",
+    "testing": "All interactive elements MUST have data-testid attributes (kebab-case, role-based).",
+    "motion": "Respect prefers-reduced-motion. aria-hidden on decorative elements."
+  },
+  "media": {
+    "images": "Max height 80vh on mobile to prevent blocking. Overlays max bg-black/50 or bg-white/40.",
+    "icons": "lucide-react for chic, minimalistic vectors."
+  },
+  "3d libraries": {
+    "recommendation": "Use framer-motion for smooth 2D layout shifts. No heavy 3D library needed unless adding a 3D digital wardrobe (then use Spline or React Three Fiber)."
+  },
+  "image urls": [
+    {
+      "url": "https://images.unsplash.com/photo-1778395570818-ea5c7dd6d239?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzR8MHwxfHNlYXJjaHwxfHx0cmVuZHklMjBmYXNoaW9uJTIwZ2VuJTIweiUyMGNvbGxlZ2UlMjBzdHVkZW50JTIwdXJiYW58ZW58MHx8fHwxNzg2NzMyODk0fDA&ixlib=rb-4.1.0&q=85",
+      "category": "Hero / Landing Page",
+      "description": "Gen Z college student in trendy urban fashion, used for the main persona hero shot."
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1551232864-3f0890e580d9?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MTJ8MHwxfHNlYXJjaHwzfHxmYXNoaW9uJTIwZWRpdG9yaWFsJTIwbWluaW1hbGlzdCUyMGNsb3RoaW5nJTIwcmFja3xlbnwwfHx8fDE3ODY3MzI4OTR8MA&ixlib=rb-4.1.0&q=85",
+      "category": "Digital Wardrobe / AI Closet",
+      "description": "Minimalist clothing rack with jackets, used to represent the user's AI Closet."
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1559050993-d4e4fbf11769?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzZ8MHwxfHNlYXJjaHwyfHxoaWdoJTIwZW5kJTIwZmFzaGlvbiUyMHNuZWFrZXJzJTIwYXBwYXJlbCUyMGlzb2xhdGVkfGVufDB8fHx8MTc4NjczMjg5NXww&ixlib=rb-4.1.0&q=85",
+      "category": "Product Catalog / Detail",
+      "description": "High-end white Nike sneaker, clean isolated background for product card."
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1542219550-37153d387c27?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NzZ8MHwxfHNlYXJjaHwzfHxoaWdoJTIwZW5kJTIwZmFzaGlvbiUyMHNuZWFrZXJzJTIwYXBwYXJlbCUyMGlzb2xhdGVkfGVufDB8fHx8MTc4NjczMjg5NXww&ixlib=rb-4.1.0&q=85",
+      "category": "Product Catalog / Detail",
+      "description": "Grey-and-white Air Jordan 1 sneaker for recommendations."
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1524351543168-8e38787614e9?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTB8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMDNkJTIwbWVzaCUyMHdpcmVmcmFtZSUyMGRhcmslMjBiYWNrZ3JvdW5kfGVufDB8fHx8MTc4NjczMjkwOXww&ixlib=rb-4.1.0&q=85",
+      "category": "AI Background / Explainability Panel",
+      "description": "Abstract 3D mesh wireframe on dark background to represent AI processing and style intelligence."
+    }
+  ],
+  "instructions_to_main_agent": [
+    "You are building a Hybrid E-commerce and SaaS app. The storefront must feel like a luxury fashion magazine (HTML/Tailwind), while the admin and AI widgets use highly polished Shadcn components.",
+    "Implement the 'Cyber-Editorial' theme: Use Cormorant Garamond for huge, elegant headings, paired with JetBrains Mono for AI confidence scores and data.",
+    "For the AI Shopping Assistant: Do not build a full-page chat. Build a glassmorphic floating side panel or bottom-right widget using Shadcn Sheet.",
+    "Implement the AI 'Explainability Panel' on the product page using a Bento grid layout to show size prediction, fit score, and styling tips.",
+    "Use light mode for the main shopping experience, but switch to dark mode blocks (Obsidian) for deep AI data visualizations to create a 'tech reveal' contrast.",
+    "Always apply data-testid to interactive elements for testing.",
+    "Do NOT use HTML inputs for complex interactions (use Shadcn Select, Dialog, Sheet, etc). Modify their default spacing to match our generous scale (p-6, p-8).",
+    "Never use purely transparent backgrounds for sticky headers or dropdowns—always use backdrop-blur with a semi-transparent color."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": [
+    "Avoid generic centered layouts, simplistic gradients, and uniform styling. Create depth through layered design elements with z-index hierarchy.",
+    "Use glass-morphism effects with backdrop filters (12-24px blur).",
+    "You MUST NOT apply universal transition (e.g., transition: all). Always add transitions for specific properties.",
+    "You MUST NOT center align the app container (do not add .App { text-align: center; }).",
+    "Use 2-3x more spacing than feels comfortable. Cramped designs look cheap.",
+    "Use sonner for toasts, located in src/components/ui/sonner.js.",
+    "Never use AI assistant Emoji characters like 🤖🧠💭💡🔮🎯 for icons.",
+    "Missing image categories = main agent will use placeholder text which is FORBIDDEN. Only use the provided Unsplash URLs."
+  ]
+}

@@ -1,0 +1,40 @@
+# FitAI — Product Requirements Document
+
+## Original Problem Statement
+Build interactive frontend + backend for FitAI, an AI-powered Commerce Decision Intelligence Platform for online fashion shopping (from user's uploaded PRD). Solve online shopping "decision confidence" via personalised recommendations, size prediction, and an AI stylist.
+
+## Architecture
+- **Backend**: FastAPI + MongoDB (Motor async driver), JWT auth (bcrypt), Claude Sonnet 5 via Emergent LLM key (SSE streaming).
+- **Frontend**: React 19 + React Router 7, Tailwind + Shadcn UI, Cormorant Garamond + Outfit + JetBrains Mono fonts, editorial "Cyber-Editorial" theme.
+
+## User Personas
+- **Primary**: Priya Sharma, 21, tech-savvy college student in Hyderabad, India — needs confidence in size and style before buying.
+- **Admin**: Ops/analytics user.
+
+## Core Requirements (Static)
+- Authenticated body/style profile
+- AI-powered recommendations with confidence score + explainable reasons
+- Brand-aware size prediction
+- Wishlist + digital closet
+- AI stylist chat (streaming)
+- Admin dashboard
+
+## Implemented (Feb 2026)
+- JWT email/password auth (register/login/me/profile)
+- 12 seeded fashion products across 6 categories
+- Products list/search/filter/sort, product detail, alternatives
+- Personalized recommendations + trending
+- Wishlist + Closet CRUD, size feedback
+- Product compare endpoint
+- Claude Sonnet 5 SSE-streamed chat + persisted history
+- Admin: KPIs (users, products, wishlists, closet, chat), category breakdown, top wishlisted, users table
+- Editorial UI: landing (Tetris grid hero), shop, PDP (with dark AI Explainability Bento), feed, closet, profile, admin (dark noise-bg)
+
+## Prioritized Backlog
+- **P1**: Debounced live search on /shop, Order/checkout flow, Product image gallery, Persistent chat session across reloads.
+- **P2**: Digital Twin / avatar preview, Outfit builder in Closet, Real marketplace product ingest (Amazon/Myntra integration), Voice stylist, Motion Intelligence.
+- **P3**: Multi-tenant admin, Predictive analytics, AR try-on.
+
+## Test Credentials
+- Demo user: `priya@fitai.com` / `priya1234`
+- Admin: `admin@fitai.com` / `admin1234`
