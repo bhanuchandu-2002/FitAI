@@ -20,6 +20,7 @@ import AvatarBuilder from "@/pages/AvatarBuilder";
 import Bag from "@/pages/Bag";
 import Streak from "@/pages/Streak";
 import { Groups, GroupDetail } from "@/pages/Groups";
+import CoinsPage from "@/pages/CoinsPage";
 import { Toaster } from "@/components/ui/sonner";
 
 const Protected = ({ children }) => {
@@ -62,6 +63,7 @@ function Shell() {
           <Route path="/streak" element={<Protected><Streak /></Protected>} />
           <Route path="/groups" element={<Protected><Groups /></Protected>} />
           <Route path="/groups/:id" element={<Protected><GroupDetail /></Protected>} />
+          <Route path="/coins" element={<Protected><CoinsPage /></Protected>} />
           <Route path="/l/:shareId" element={<PublicLook />} />
           <Route path="/profile" element={<Protected><Profile /></Protected>} />
           <Route path="/admin" element={<AdminOnly><Admin /></AdminOnly>} />

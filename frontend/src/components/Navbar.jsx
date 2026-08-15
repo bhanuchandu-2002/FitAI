@@ -1,7 +1,9 @@
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
-import { Heart, ShoppingBag, User, LogOut, Sparkles, LayoutDashboard, Shirt, Flame, Users } from "lucide-react";
+import { Heart, ShoppingBag, User, LogOut, Sparkles, LayoutDashboard, Shirt, Flame, Users, Coins } from "lucide-react";
+import api from "@/lib/api";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
@@ -10,6 +12,15 @@ import {
 export default function Navbar({ onOpenChat }) {
   const { user, logout } = useAuth();
   const nav = useNavigate();
+  const [coinBalance, setCoinBalance] = useState(0);
+
+  useEffect(() => {
+    if (user) {
+      api.get("/coins").then(({ data }) => setCoinBalance(data.balance || 0)).catch(() => {});
+    } else {
+      setCoinBalance(0);
+    }
+  }, [user]);
 
   return (
     <header className="sticky top-0 z-50 glass border-b border-black/5">
@@ -31,6 +42,16 @@ export default function Navbar({ onOpenChat }) {
         </nav>
 
         <div className="flex items-center gap-2">
+          {user && (
+            <Link
+              to="/coins"
+              data-testid="nav-coins"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-500/10 text-orange-700 hover:bg-orange-500 hover:text-white transition-colors duration-200"
+            >
+              <Coins className="w-3.5 h-3.5" />
+              <span className="font-mono text-sm font-medium">{coinBalance}</span>
+            </Link>
+          )}
           {user && (
             <Link to="/bag" data-testid="nav-bag" className="p-2 rounded-full hover:bg-neutral-100 transition-colors duration-200">
               <ShoppingBag className="w-5 h-5" />
@@ -81,6 +102,9 @@ export default function Navbar({ onOpenChat }) {
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => nav("/groups")} data-testid="menu-groups">
                   <Users className="w-4 h-4 mr-2" /> Group Wishlists
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => nav("/coins")} data-testid="menu-coins">
+                  <Coins className="w-4 h-4 mr-2" /> FitAI Coins
                 </DropdownMenuItem>
                 {user.role === "admin" && (
                   <DropdownMenuItem onClick={() => nav("/admin")} data-testid="menu-admin">

@@ -147,6 +147,11 @@ export function GroupDetail() {
     load();
   };
 
+  const vote = async (pid, choice) => {
+    await api.post(`/groups/${id}/vote`, { product_id: pid, vote: choice });
+    load();
+  };
+
   const comment = async (pid) => {
     const text = (commentText[pid] || "").trim();
     if (!text) return;
@@ -189,6 +194,10 @@ export function GroupDetail() {
             const reactions = g.reactions.filter((r) => r.product_id === product_id);
             const reactionCounts = reactions.reduce((acc, r) => ({ ...acc, [r.emoji]: (acc[r.emoji] || 0) + 1 }), {});
             const comments = g.comments.filter((c) => c.product_id === product_id);
+            const votes = (g.votes || []).filter((v) => v.product_id === product_id);
+            const voteCounts = { yes: 0, no: 0, maybe: 0 };
+            votes.forEach((v) => { voteCounts[v.vote] = (voteCounts[v.vote] || 0) + 1; });
+            const totalVotes = votes.length;
             return (
               <div key={product_id} className="border rounded-lg p-5 bg-white">
                 <div className="flex gap-4">
@@ -213,6 +222,39 @@ export function GroupDetail() {
                     </div>
                   </div>
                   <button onClick={() => remove(product_id)} className="text-neutral-400 hover:text-red-600 text-xs">Remove</button>
+                </div>
+
+                {/* Voting */}
+                <div className="mt-4 pt-4 border-t">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="overline text-neutral-500">Should we?</div>
+                    {totalVotes > 0 && (
+                      <div className="text-xs text-neutral-500 font-mono">
+                        {voteCounts.yes} yes · {voteCounts.no} no · {voteCounts.maybe} maybe
+                      </div>
+                    )}
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    {[
+                      { key: "yes", label: "Yes", color: "emerald" },
+                      { key: "maybe", label: "Maybe", color: "amber" },
+                      { key: "no", label: "No", color: "red" },
+                    ].map((v) => {
+                      const count = voteCounts[v.key] || 0;
+                      const pct = totalVotes ? Math.round((count / totalVotes) * 100) : 0;
+                      return (
+                        <button
+                          key={v.key}
+                          onClick={() => vote(product_id, v.key)}
+                          data-testid={`vote-${v.key}-${product_id}`}
+                          className={`flex-1 px-3 py-2 rounded-md border text-sm transition-colors duration-200 hover:border-${v.color}-500 relative overflow-hidden`}
+                        >
+                          <div className={`absolute inset-y-0 left-0 bg-${v.color}-500/15 transition-all`} style={{ width: `${pct}%` }} />
+                          <span className="relative">{v.label} {count > 0 && <span className="font-mono text-xs text-neutral-500">· {count}</span>}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 {(comments.length > 0 || true) && (
                   <div className="mt-4 pt-4 border-t space-y-2">

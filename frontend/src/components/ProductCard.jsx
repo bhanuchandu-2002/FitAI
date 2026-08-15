@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Heart } from "lucide-react";
+import { Heart, Leaf } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import api from "@/lib/api";
 import { toast } from "sonner";
@@ -53,7 +53,14 @@ export default function ProductCard({ product, onWishlistChanged }) {
       <div className="mt-3 space-y-1">
         <div className="overline text-neutral-500">{product.brand}</div>
         <div className="text-sm font-medium truncate">{product.name}</div>
-        <div className="text-sm font-mono">₹{product.price.toLocaleString("en-IN")}</div>
+        <div className="flex items-center justify-between">
+          <div className="text-sm font-mono">₹{product.price.toLocaleString("en-IN")}</div>
+          {(product.eco_rating === "D" || product.eco_rating === "E") && (
+            <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 font-mono">
+              <Leaf className="w-3 h-3" /> greener?
+            </span>
+          )}
+        </div>
       </div>
     </Link>
   );

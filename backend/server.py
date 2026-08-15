@@ -574,6 +574,12 @@ async def add_wishlist(product_id: str, user: dict = Depends(current_user)):
         "product_id": product_id,
         "created_at": now_iso(),
     })
+    # eco-A bonus
+    p = await db.products.find_one({"id": product_id}, {"_id": 0})
+    if p:
+        enrich_sustainability(p)
+        if p.get("eco_rating") == "A":
+            await _award_coins(user["id"], 5, f"Eco-A wishlist ({p['name']})")
     return {"ok": True}
 
 
@@ -1470,7 +1476,10 @@ async def log_style(body: StyleLogIn, user: dict = Depends(current_user)):
         {"user_id": user["id"], "date": date},
         {"$set": doc}, upsert=True
     )
-    return {**rating, "date": date}
+    # Award coins: base 10 + bonus based on score
+    coins_earned = 10 + int(max(0, rating["score"] - 50) / 5)
+    await _award_coins(user["id"], coins_earned, f"Outfit logged {date} (score {rating['score']})")
+    return {**rating, "date": date, "coins_earned": coins_earned}
 
 
 @api.get("/style-score/history")
@@ -1761,6 +1770,143 @@ async def alterations(product_id: str, user: dict = Depends(current_user)):
         "note": "Fit is close but not perfect — small alterations can make this piece feel bespoke.",
         "suggestions": sugs,
     }
+
+
+# =============== LOYALTY COINS ================
+async def _award_coins(user_id: str, amount: int, reason: str):
+    if amount <= 0:
+        return
+    await db.users.update_one({"id": user_id}, {"$inc": {"coins": amount}})
+    await db.coin_ledger.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user_id,
+        "amount": amount,
+        "reason": reason,
+        "created_at": now_iso(),
+    })
+
+
+@api.get("/coins")
+async def get_coins(user: dict = Depends(current_user)):
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0, "coins": 1})
+    balance = u.get("coins", 0)
+    log_ = await db.coin_ledger.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).limit(50).to_list(50)
+    return {"balance": balance, "log": log_}
+
+
+class CoinRedeemIn(BaseModel):
+    amount: int
+    product_id: Optional[str] = None
+
+
+@api.post("/coins/redeem")
+async def redeem_coins(body: CoinRedeemIn, user: dict = Depends(current_user)):
+    if body.amount <= 0:
+        raise HTTPException(400, "Invalid amount")
+    u = await db.users.find_one({"id": user["id"]})
+    bal = u.get("coins", 0)
+    if bal < body.amount:
+        raise HTTPException(400, f"Not enough coins (balance {bal})")
+    await db.users.update_one({"id": user["id"]}, {"$inc": {"coins": -body.amount}})
+    await db.coin_ledger.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "amount": -body.amount,
+        "reason": f"Redeemed for ₹{body.amount} discount" + (f" on {body.product_id}" if body.product_id else ""),
+        "created_at": now_iso(),
+    })
+    return {"ok": True, "balance": bal - body.amount, "discount_inr": body.amount}
+
+
+# =============== SUSTAINABLE ALTERNATIVES ================
+@api.get("/products/{product_id}/greener")
+async def greener(product_id: str, user: Optional[dict] = Depends(_get_optional_user)):
+    p = await db.products.find_one({"id": product_id}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Product not found")
+    enrich_sustainability(p)
+    # find same-category items with eco_score >= p's eco_score + 15 and >= 65 (B or better)
+    alts = await db.products.find(
+        {"category": p["category"], "id": {"$ne": product_id}}, {"_id": 0}
+    ).to_list(200)
+    better = []
+    for a in alts:
+        enrich_sustainability(a)
+        if a["eco_score"] >= 65 and a["eco_score"] >= p["eco_score"] + 10:
+            if user:
+                a["ai"] = compute_confidence(user, a)
+            better.append(a)
+    better.sort(key=lambda x: -x["eco_score"])
+    return {"original": p, "greener": better[:6]}
+
+
+# =============== GROUP VOTING ================
+class VoteIn(BaseModel):
+    product_id: str
+    vote: str  # yes | no | maybe
+
+
+@api.post("/groups/{group_id}/vote")
+async def group_vote(group_id: str, body: VoteIn, user: dict = Depends(current_user)):
+    if body.vote not in ("yes", "no", "maybe"):
+        raise HTTPException(400, "Invalid vote")
+    g = await db.groups.find_one({"id": group_id, "member_ids": user["id"]})
+    if not g:
+        raise HTTPException(404, "Not a member")
+    # replace previous vote by this user on this product
+    await db.groups.update_one(
+        {"id": group_id},
+        {"$pull": {"votes": {"user_id": user["id"], "product_id": body.product_id}}}
+    )
+    await db.groups.update_one(
+        {"id": group_id},
+        {"$push": {"votes": {
+            "product_id": body.product_id, "user_id": user["id"],
+            "user_name": user["name"], "vote": body.vote, "at": now_iso(),
+        }}}
+    )
+    return {"ok": True}
+
+
+# =============== LIVE RUNWAY (multi-pose stills) ================
+RUNWAY_POSES = ["front", "walking", "side", "posing", "back", "casual"]
+
+
+@api.post("/runway/{product_id}")
+async def runway(product_id: str, user: dict = Depends(current_user)):
+    """Generate 4 pose stills to be shown as a runway loop on the frontend."""
+    p = await db.products.find_one({"id": product_id}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Product not found")
+    u = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    ref = u.get("avatar_b64")
+    if not ref:
+        raise HTTPException(400, "Build your avatar first")
+
+    color = (p.get("colors") or ["neutral"])[0]
+    frames = []
+    poses_to_render = RUNWAY_POSES[:4]  # 4 frames for MVP speed
+    for pose in poses_to_render:
+        prompt = (
+            f"Same person from reference wearing a {color} {p['name']} by {p['brand']}. "
+            f"Pose: {POSES[pose]}. Keep face, hair, and skin tone consistent. "
+            "Studio runway backdrop, soft cinematic lighting, minimal background."
+        )
+        img = await _generate_image(prompt, ref_b64=ref)
+        if img:
+            frames.append({"pose": pose, "image": f"data:image/png;base64,{img}"})
+
+    if not frames:
+        raise HTTPException(502, "Runway generation failed")
+
+    await db.runway_reels.insert_one({
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "product_id": product_id,
+        "frame_count": len(frames),
+        "created_at": now_iso(),
+    })
+    return {"frames": frames, "product_id": product_id}
 
 
 # =============== MISC ================

@@ -9,6 +9,7 @@ import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import { Progress } from "@/components/ui/progress";
 import TryOnDialog from "@/components/TryOnDialog";
+import GreenerDialog from "@/components/GreenerDialog";
 import EcoBadge from "@/components/EcoBadge";
 
 export default function ProductDetail() {
@@ -18,6 +19,7 @@ export default function ProductDetail() {
   const [alts, setAlts] = useState([]);
   const [selectedSize, setSelectedSize] = useState(null);
   const [tryOnOpen, setTryOnOpen] = useState(false);
+  const [greenerOpen, setGreenerOpen] = useState(false);
   const [alterations, setAlterations] = useState(null);
   const [groups, setGroups] = useState([]);
 
@@ -154,6 +156,15 @@ export default function ProductDetail() {
               <div className="mt-2 h-1.5 rounded-full bg-neutral-100 overflow-hidden">
                 <div className="h-full bg-emerald-500 transition-all duration-500" style={{ width: `${p.eco_score}%` }} />
               </div>
+              {(p.eco_rating === "D" || p.eco_rating === "E") && (
+                <button
+                  onClick={() => setGreenerOpen(true)}
+                  data-testid="pdp-swap-greener"
+                  className="mt-3 w-full inline-flex items-center justify-center gap-2 py-2 rounded-full border border-emerald-500 text-emerald-700 text-sm hover:bg-emerald-500 hover:text-white transition-colors duration-200"
+                >
+                  <Leaf className="w-3.5 h-3.5" /> Swap for a greener piece
+                </button>
+              )}
             </div>
           )}
 
@@ -325,6 +336,7 @@ export default function ProductDetail() {
       )}
 
       {p && <TryOnDialog open={tryOnOpen} onOpenChange={setTryOnOpen} product={p} />}
+      {p && <GreenerDialog open={greenerOpen} onOpenChange={setGreenerOpen} productId={p.id} />}
     </div>
   );
 }

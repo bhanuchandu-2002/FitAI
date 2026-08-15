@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import api from "@/lib/api";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { ShoppingBag, Trash2, Wand2, Sparkles, X } from "lucide-react";
+import { ShoppingBag, Trash2, Wand2, Sparkles, X, Video } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import RunwayDialog from "@/components/RunwayDialog";
 
 const POSES = [
   { key: "front", label: "Front" },
@@ -18,6 +19,7 @@ const POSES = [
 export default function Bag() {
   const [items, setItems] = useState([]);
   const [openId, setOpenId] = useState(null);
+  const [runwayId, setRunwayId] = useState(null);
   const [avatarStatus, setAvatarStatus] = useState(null);
   const [pose, setPose] = useState("front");
   const [tryOnImg, setTryOnImg] = useState(null);
@@ -129,6 +131,16 @@ export default function Bag() {
               >
                 <Wand2 className="w-3.5 h-3.5 mr-2" /> Try on
               </Button>
+              <Button
+                onClick={() => setRunwayId(p.id)}
+                disabled={!avatarStatus?.avatar}
+                data-testid={`bag-runway-${p.id}`}
+                variant="outline"
+                className="w-full mt-2 rounded-full border-black/20 hover:bg-black hover:text-white transition-colors duration-200"
+                size="sm"
+              >
+                <Video className="w-3.5 h-3.5 mr-2" /> Live runway
+              </Button>
             </div>
           ))}
         </div>
@@ -201,6 +213,12 @@ export default function Bag() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <RunwayDialog
+        open={!!runwayId}
+        onOpenChange={(v) => !v && setRunwayId(null)}
+        product={items.find((i) => i.product_id === runwayId)?.product}
+      />
     </div>
   );
 }
